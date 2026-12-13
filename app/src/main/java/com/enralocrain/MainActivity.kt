@@ -5,6 +5,8 @@ import android.app.DatePickerDialog
 import android.app.TimePickerDialog
 import android.content.pm.PackageManager
 import android.content.Intent
+import android.app.AlarmManager
+import android.provider.Settings
 import android.media.RingtoneManager
 import android.widget.Toast
 import android.net.Uri
@@ -124,6 +126,19 @@ private fun AlarmHome() {
     val alarms by dao.observeAll().collectAsState(initial = emptyList())
     var showCreateDialog by remember { mutableStateOf(false) }
     var showSettingsDialog by remember { mutableStateOf(false) }
+    var showHealthDialog by remember { mutableStateOf(false) }
+    var healthRefreshKey by remember { mutableStateOf(0) }
+    val notificationPermissionGranted = remember(healthRefreshKey) {
+        Build.VERSION.SDK_INT < 33 || context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+    }
+    val alarmManager = remember { context.getSystemService(android.content.Context.ALARM_SERVICE) as AlarmManager }
+    val notificationManager = remember { context.getSystemService(android.content.Context.NOTIFICATION_SERVICE) as android.app.NotificationManager }
+    val exactAlarmPermissionGranted = remember(healthRefreshKey) {
+        Build.VERSION.SDK_INT < 31 || alarmManager.canScheduleExactAlarms()
+    }
+    val fullScreenPermissionGranted = remember(healthRefreshKey) {
+        Build.VERSION.SDK_INT < 34 || notificationManager.canUseFullScreenIntent()
+    }
     var showHistoryDialog by remember { mutableStateOf(false) }
     var editingAlarm by remember { mutableStateOf<AlarmEntity?>(null) }
     var defaultVibration by remember { mutableStateOf(context.getSharedPreferences("enral_settings", 0).getBoolean("default_vibration", true)) }
@@ -630,6 +645,9 @@ private fun AlarmHome() {
                         })
                     }
                     Text("Existing alarms keep their own sound and vibration settings.", color = Muted, fontSize = 12.sp)
+                    OutlinedButton(onClick = { showHealthDialog = true }, modifier = Modifier.fillMaxWidth()) {
+                        Text("Alarm Health & Permissions")
+                    }
                     androidx.compose.material3.HorizontalDivider()
                     Text("GRADUAL ALARM VOLUME", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                     Text("Starting volume: ${alarmStartVolume.toInt()}%", color = Ink, fontSize = 13.sp)
@@ -667,6 +685,68 @@ private fun AlarmHome() {
                 }
             },
             confirmButton = { TextButton(onClick = { showSettingsDialog = false }) { Text("Done") } }
+        )
+    }
+
+    if (showHealthDialog) {
+        AlertDialog(
+            onDismissRequest = { showHealthDialog = false },
+            title = { Text("Alarm Health Monitor", color = Ink, fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        "Notifications: ${if (notificationPermissionGranted) "Enabled" else "Needs permission"}",
+                        color = if (notificationPermissionGranted) Color(0xFF23834A) else Color(0xFFB36A20)
+                    )
+                    Text(
+                        "Exact alarms: ${if (exactAlarmPermissionGranted) "Available" else "Needs permission"}",
+                        color = if (exactAlarmPermissionGranted) Color(0xFF23834A) else Color(0xFFB36A20)
+                    )
+                    Text(
+                        "Full-screen alerts: ${if (fullScreenPermissionGranted) "Available" else "Needs permission"}",
+                        color = if (fullScreenPermissionGranted) Color(0xFF23834A) else Color(0xFFB36A20)
+                    )
+                    if (!notificationPermissionGranted) {
+                        OutlinedButton(
+                            onClick = { notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) },
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("Enable notifications") }
+                    }
+                    if (!exactAlarmPermissionGranted && Build.VERSION.SDK_INT >= 31) {
+                        OutlinedButton(
+                            onClick = {
+                                runCatching {
+                                    context.startActivity(
+                                        Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:${context.packageName}"))
+                                    )
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("Allow exact alarms") }
+                    }
+                    if (!fullScreenPermissionGranted && Build.VERSION.SDK_INT >= 34) {
+                        OutlinedButton(
+                            onClick = {
+                                runCatching {
+                                    context.startActivity(
+                                        Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, Uri.parse("package:${context.packageName}"))
+                                    )
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("Allow full-screen alerts") }
+                    }
+                    OutlinedButton(onClick = { healthRefreshKey++ }, modifier = Modifier.fillMaxWidth()) {
+                        Text("Refresh permission status")
+                    }
+                    Text(
+                        "Battery saver and device-specific background restrictions can still affect alarm delivery.",
+                        color = Muted,
+                        fontSize = 11.sp
+                    )
+                }
+            },
+            confirmButton = { TextButton(onClick = { showHealthDialog = false }) { Text("Done") } }
         )
     }
 }
