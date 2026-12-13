@@ -17,7 +17,7 @@ object AlarmCommandParser {
         if (input.isBlank()) return null
 
         val repeat = when {
-            listOf("every day", "daily", "roz", "har roz", "daily").any(input::contains) -> "DAILY"
+            listOf("every day", "daily", "roz", "har roz", "daily").any { input.contains(it) } -> "DAILY"
             listOf("every week", "weekly", "har haftay", "haftay").any(input::contains) -> "WEEKLY"
             listOf("every month", "monthly", "har mahine").any(input::contains) -> "MONTHLY"
             listOf("every year", "yearly", "har saal").any(input::contains) -> "YEARLY"
