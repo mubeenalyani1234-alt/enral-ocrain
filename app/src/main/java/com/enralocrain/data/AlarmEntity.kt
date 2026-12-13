@@ -1,0 +1,15 @@
+package com.enralocrain.data
+
+import androidx.room.Entity
+import androidx.room.PrimaryKey
+
+@Entity(tableName = "alarms")
+data class AlarmEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val label: String = "",
+    val triggerAtMillis: Long,
+    val enabled: Boolean = true,
+    // Repeat options are expanded in the recurrence implementation.
+    val repeatType: String = "NONE",
+    val repeatDays: String = ""
+)
