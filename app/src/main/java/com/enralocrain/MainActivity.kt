@@ -106,6 +106,9 @@ private fun AlarmHome() {
     }
     val alarms by dao.observeAll().collectAsState(initial = emptyList())
     var showCreateDialog by remember { mutableStateOf(false) }
+    var showSettingsDialog by remember { mutableStateOf(false) }
+    var editingAlarm by remember { mutableStateOf<AlarmEntity?>(null) }
+    var defaultVibration by remember { mutableStateOf(context.getSharedPreferences("enral_settings", 0).getBoolean("default_vibration", true)) }
     var selectedFilter by remember { mutableStateOf("All") }
 
     LaunchedEffect(Unit) {
@@ -128,11 +131,12 @@ private fun AlarmHome() {
         it.enabled && it.triggerAtMillis > System.currentTimeMillis()
     }.minByOrNull { it.triggerAtMillis }
 
-    fun saveAlarm(label: String, triggerAt: Long, repeatType: String, ringtoneUri: String?, vibrationEnabled: Boolean) {
+    fun saveAlarm(label: String, triggerAt: Long, repeatType: String, ringtoneUri: String?, vibrationEnabled: Boolean, existingId: Long = 0L) {
         scope.launch {
             val newId = withContext(Dispatchers.IO) {
                 dao.upsert(
                     AlarmEntity(
+                        id = existingId,
                         label = label,
                         triggerAtMillis = triggerAt,
                         enabled = true,
@@ -144,7 +148,7 @@ private fun AlarmHome() {
             }
             scheduler.schedule(
                 AlarmEntity(
-                    id = newId,
+                    id = if (existingId != 0L) existingId else newId,
                     label = label,
                     triggerAtMillis = triggerAt,
                     enabled = true,
@@ -172,6 +176,7 @@ private fun AlarmHome() {
                     Text("ENRAL OCRAIN", color = Ink, fontSize = 22.sp, fontWeight = FontWeight.Bold)
                     Text("YOUR TIME. YOUR CONTROL.", color = Muted, fontSize = 11.sp, letterSpacing = 1.5.sp)
                 }
+                TextButton(onClick = { showSettingsDialog = true }) { Text("⚙ Settings", color = Accent) }
                 Surface(color = PaleBlue, shape = RoundedCornerShape(14.dp)) {
                     Text("V 1.0", color = Accent, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
                 }
@@ -217,10 +222,10 @@ private fun AlarmHome() {
                 Text("QUICK SET", color = Ink, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                 Row(horizontalArrangement = Arrangement.spacedBy(9.dp), modifier = Modifier.fillMaxWidth()) {
                     QuickSetButton("In 5 min", Modifier.weight(1f)) {
-                        saveAlarm("Quick alarm", System.currentTimeMillis() + 5 * 60_000L, "NONE", null, true)
+                        saveAlarm("Quick alarm", System.currentTimeMillis() + 5 * 60_000L, "NONE", null, defaultVibration)
                     }
                     QuickSetButton("In 10 min", Modifier.weight(1f)) {
-                        saveAlarm("Quick alarm", System.currentTimeMillis() + 10 * 60_000L, "NONE", null, true)
+                        saveAlarm("Quick alarm", System.currentTimeMillis() + 10 * 60_000L, "NONE", null, defaultVibration)
                     }
                     QuickSetButton("Tomorrow 7 AM", Modifier.weight(1.35f)) {
                         val tomorrow = Calendar.getInstance().apply {
@@ -230,7 +235,7 @@ private fun AlarmHome() {
                             set(Calendar.SECOND, 0)
                             set(Calendar.MILLISECOND, 0)
                         }
-                        saveAlarm("Morning alarm", tomorrow.timeInMillis, "NONE", null, true)
+                        saveAlarm("Morning alarm", tomorrow.timeInMillis, "NONE", null, defaultVibration)
                     }
                 }
             }
@@ -282,6 +287,11 @@ private fun AlarmHome() {
                             else scheduler.cancel(alarm.id)
                         }
                     },
+                    onEdit = {
+                        editingAlarm = alarm
+                        pendingRingtoneUri = alarm.ringtoneUri
+                        showCreateDialog = true
+                    },
                     onDelete = {
                         scope.launch {
                             scheduler.cancel(alarm.id)
@@ -304,11 +314,16 @@ private fun AlarmHome() {
 
     if (showCreateDialog) {
         CreateAlarmDialog(
+            initialAlarm = editingAlarm,
+            defaultVibration = defaultVibration,
             ringtoneUri = pendingRingtoneUri,
-            onDismiss = { showCreateDialog = false },
+            onDismiss = { showCreateDialog = false; editingAlarm = null },
             onSave = { label, triggerAt, repeatType, ringtoneUri, vibrationEnabled ->
-                saveAlarm(label, triggerAt, repeatType, ringtoneUri, vibrationEnabled)
+                val oldId = editingAlarm?.id ?: 0L
+                if (oldId != 0L) scheduler.cancel(oldId)
+                saveAlarm(label, triggerAt, repeatType, ringtoneUri, vibrationEnabled, oldId)
                 showCreateDialog = false
+                editingAlarm = null
             },
             onPickRingtone = {
                 val pickIntent = Intent(RingtoneManager.ACTION_RINGTONE_PICKER).apply {
@@ -320,6 +335,31 @@ private fun AlarmHome() {
                 }
                 ringtonePickerLauncher.launch(pickIntent)
             }
+        )
+    }
+
+    if (showSettingsDialog) {
+        AlertDialog(
+            onDismissRequest = { showSettingsDialog = false },
+            title = { Text("Settings", color = Ink, fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text("DEFAULTS FOR NEW ALARMS", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Vibration by default", color = Ink, fontWeight = FontWeight.SemiBold)
+                            Text("Used for quick alarms and newly created alarms.", color = Muted, fontSize = 12.sp)
+                        }
+                        Switch(checked = defaultVibration, onCheckedChange = {
+                            defaultVibration = it
+                            context.getSharedPreferences("enral_settings", 0).edit().putBoolean("default_vibration", it).apply()
+                        })
+                    }
+                    Text("Existing alarms keep their own sound and vibration settings.", color = Muted, fontSize = 12.sp)
+                    Text("ENRAL OCRAIN • Android 8 and above", color = Muted, fontSize = 11.sp)
+                }
+            },
+            confirmButton = { TextButton(onClick = { showSettingsDialog = false }) { Text("Done") } }
         )
     }
 }
@@ -337,7 +377,7 @@ private fun QuickSetButton(label: String, modifier: Modifier = Modifier, onClick
 }
 
 @Composable
-private fun AlarmCard(alarm: AlarmEntity, onToggle: (Boolean) -> Unit, onDelete: () -> Unit) {
+private fun AlarmCard(alarm: AlarmEntity, onToggle: (Boolean) -> Unit, onEdit: () -> Unit, onDelete: () -> Unit) {
     val dateText = remember(alarm.triggerAtMillis) {
         SimpleDateFormat("EEE, d MMM yyyy", Locale.getDefault()).format(Date(alarm.triggerAtMillis))
     }
@@ -377,6 +417,7 @@ private fun AlarmCard(alarm: AlarmEntity, onToggle: (Boolean) -> Unit, onDelete:
                     )
                 }
                 Spacer(Modifier.weight(1f))
+                TextButton(onClick = onEdit) { Text("Edit", color = Accent) }
                 TextButton(onClick = onDelete) { Text("Delete", color = Color(0xFFCF5260)) }
             }
         }
@@ -385,18 +426,20 @@ private fun AlarmCard(alarm: AlarmEntity, onToggle: (Boolean) -> Unit, onDelete:
 
 @Composable
 private fun CreateAlarmDialog(
+    initialAlarm: AlarmEntity?,
+    defaultVibration: Boolean,
     ringtoneUri: String?,
     onDismiss: () -> Unit,
     onSave: (String, Long, String, String?, Boolean) -> Unit,
     onPickRingtone: () -> Unit
 ) {
     val context = LocalContext.current
-    var label by remember { mutableStateOf("") }
-    var repeatType by remember { mutableStateOf("NONE") }
-    var vibrationEnabled by remember { mutableStateOf(true) }
+    var label by remember(initialAlarm?.id) { mutableStateOf(initialAlarm?.label.orEmpty()) }
+    var repeatType by remember(initialAlarm?.id) { mutableStateOf(initialAlarm?.repeatType ?: "NONE") }
+    var vibrationEnabled by remember(initialAlarm?.id) { mutableStateOf(initialAlarm?.vibrationEnabled ?: defaultVibration) }
     val repeatOptions = listOf("NONE", "DAILY", "WEEKLY", "MONTHLY", "YEARLY")
     var selectedAt by remember {
-        mutableStateOf(Calendar.getInstance().apply { add(Calendar.MINUTE, 2) }.timeInMillis)
+        mutableStateOf(initialAlarm?.triggerAtMillis ?: Calendar.getInstance().apply { add(Calendar.MINUTE, 2) }.timeInMillis)
     }
     var error by remember { mutableStateOf<String?>(null) }
 
@@ -408,7 +451,7 @@ private fun CreateAlarmDialog(
         shape = RoundedCornerShape(24.dp),
         title = {
             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text("Create alarm", color = Ink, fontWeight = FontWeight.Bold)
+                Text(if (initialAlarm == null) "Create alarm" else "Edit alarm", color = Ink, fontWeight = FontWeight.Bold)
                 Text("Choose when you want to be reminded.", color = Muted, fontSize = 12.sp)
             }
         },
@@ -509,7 +552,7 @@ private fun CreateAlarmDialog(
                     else onSave(label.trim(), selectedAt, repeatType, ringtoneUri, vibrationEnabled)
                 },
                 shape = RoundedCornerShape(12.dp)
-            ) { Text("Save alarm") }
+            ) { Text(if (initialAlarm == null) "Save alarm" else "Update alarm") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
     )
