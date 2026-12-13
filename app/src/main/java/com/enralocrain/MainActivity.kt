@@ -120,6 +120,7 @@ private fun AlarmHome() {
     var selectedFilter by remember { mutableStateOf("All") }
     var selectedCategory by remember { mutableStateOf("All") }
     var alarmSearch by remember { mutableStateOf("") }
+    var alarmSort by remember { mutableStateOf("Soonest") }
     var pendingRestore by remember { mutableStateOf<List<AlarmEntity>?>(null) }
     var backupMessage by remember { mutableStateOf("Export a backup file or restore alarms from a previous backup.") }
     var driveMessage by remember { mutableStateOf("Google Drive is ready when you connect it.") }
@@ -266,6 +267,11 @@ private fun AlarmHome() {
         it.label.contains(searchTerm, ignoreCase = true) ||
             it.category.contains(searchTerm, ignoreCase = true) ||
             it.repeatType.contains(searchTerm, ignoreCase = true)
+    }
+    val sortedAlarms = when (alarmSort) {
+        "Latest" -> filteredAlarms.sortedByDescending { it.triggerAtMillis }
+        "Name A–Z" -> filteredAlarms.sortedBy { it.label.lowercase(Locale.getDefault()) }
+        else -> filteredAlarms.sortedBy { it.triggerAtMillis }
     }
     val nextAlarm = alarms.filter {
         it.enabled && it.triggerAtMillis > System.currentTimeMillis()
@@ -433,6 +439,12 @@ private fun AlarmHome() {
                 placeholder = { Text("Name, category or repeat type") },
                 shape = RoundedCornerShape(14.dp)
             )
+            Text("SORT BY", color = Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf("Soonest", "Latest", "Name A–Z").forEach { option ->
+                    FilterChip(selected = alarmSort == option, onClick = { alarmSort = option }, label = { Text(option, fontSize = 11.sp) })
+                }
+            }
             LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 items(categoryFilters, key = { it }) { category ->
                     FilterChip(
@@ -462,7 +474,7 @@ private fun AlarmHome() {
                 }
             }
         } else {
-            items(filteredAlarms, key = { it.id }) { alarm ->
+            items(sortedAlarms, key = { it.id }) { alarm ->
                 AlarmCard(
                     alarm = alarm,
                     onToggle = { enabled ->
