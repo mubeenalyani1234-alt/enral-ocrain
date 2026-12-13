@@ -57,14 +57,6 @@ class AlarmReceiver : BroadcastReceiver() {
             )
         }
 
-        val openApp = PendingIntent.getActivity(
-            context,
-            0,
-            Intent(context, MainActivity::class.java),
-            PendingIntent.FLAG_UPDATE_CURRENT or
-                (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PendingIntent.FLAG_IMMUTABLE else 0)
-        )
-
         val fullScreenIntent = PendingIntent.getActivity(
             context,
             alarmId.toInt() xor 0xA17,
