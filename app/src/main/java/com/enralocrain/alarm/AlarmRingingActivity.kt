@@ -8,6 +8,7 @@ import android.content.IntentFilter
 import android.media.AudioAttributes
 import android.media.Ringtone
 import android.media.RingtoneManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.VibrationEffect
@@ -23,6 +24,7 @@ class AlarmRingingActivity : Activity() {
     private var ringtone: Ringtone? = null
     private var vibrator: Vibrator? = null
     private var alarmId: Long = -1L
+    private var vibrationEnabled: Boolean = true
 
     private val finishReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -33,6 +35,7 @@ class AlarmRingingActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         alarmId = intent.getLongExtra(AlarmReceiver.EXTRA_ALARM_ID, -1L)
+        vibrationEnabled = intent.getBooleanExtra(EXTRA_VIBRATION_ENABLED, true)
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
             setShowWhenLocked(true)
@@ -96,7 +99,9 @@ class AlarmRingingActivity : Activity() {
 
     private fun startAlarmSoundAndVibration() {
         try {
-            val uri = RingtoneManager.getActualDefaultRingtoneUri(this, RingtoneManager.TYPE_ALARM)
+            val customUri = intent.getStringExtra(EXTRA_RINGTONE_URI)?.let(Uri::parse)
+            val uri = customUri
+                ?: RingtoneManager.getActualDefaultRingtoneUri(this, RingtoneManager.TYPE_ALARM)
                 ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
             if (uri != null) {
                 ringtone = RingtoneManager.getRingtone(this, uri)?.apply {
@@ -114,6 +119,7 @@ class AlarmRingingActivity : Activity() {
             // Keep the visual alarm screen available if the selected system tone cannot play.
         }
 
+        if (!vibrationEnabled) return
         try {
             vibrator = getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
             if (vibrator?.hasVibrator() == true) {
@@ -142,5 +148,7 @@ class AlarmRingingActivity : Activity() {
 
     companion object {
         const val ACTION_FINISH = "com.enralocrain.action.FINISH_RINGING"
+        const val EXTRA_RINGTONE_URI = "com.enralocrain.extra.RINGTONE_URI"
+        const val EXTRA_VIBRATION_ENABLED = "com.enralocrain.extra.VIBRATION_ENABLED"
     }
 }
