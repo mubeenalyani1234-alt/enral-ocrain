@@ -71,14 +71,18 @@ class AlarmRingingActivity : Activity() {
             setPadding(0, 24, 0, 40)
         }, matchWidth())
 
-        layout.addView(Button(this).apply {
-            text = "Snooze 10 minutes"
-            setOnClickListener {
-                sendBroadcast(Intent(this@AlarmRingingActivity, SnoozeReceiver::class.java)
-                    .putExtra(AlarmReceiver.EXTRA_ALARM_ID, alarmId))
-                finish()
-            }
+        layout.addView(TextView(this).apply {
+            text = "Snooze duration"
+            textSize = 16f
+            gravity = Gravity.CENTER
+            setPadding(0, 0, 0, 8)
         }, matchWidth())
+        listOf(5, 10, 15, 20, 30).forEach { minutes ->
+            layout.addView(Button(this).apply {
+                text = "Snooze $minutes minutes"
+                setOnClickListener { requestSnooze(minutes) }
+            }, matchWidth())
+        }
         layout.addView(Button(this).apply {
             text = "Dismiss"
             setOnClickListener {
@@ -90,6 +94,15 @@ class AlarmRingingActivity : Activity() {
 
         setContentView(layout)
         startAlarmSoundAndVibration()
+    }
+
+    private fun requestSnooze(minutes: Int) {
+        sendBroadcast(
+            Intent(this, SnoozeReceiver::class.java)
+                .putExtra(AlarmReceiver.EXTRA_ALARM_ID, alarmId)
+                .putExtra(SnoozeReceiver.EXTRA_SNOOZE_MINUTES, minutes)
+        )
+        finish()
     }
 
     private fun matchWidth() = LinearLayout.LayoutParams(
