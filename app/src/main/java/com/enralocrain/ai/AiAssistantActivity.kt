@@ -4,6 +4,8 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -29,76 +31,209 @@ class AiAssistantActivity : ComponentActivity() {
                 val context = this
                 val scope = rememberCoroutineScope()
                 var command by remember { mutableStateOf("") }
-                var parsed by remember { mutableStateOf<ParsedAlarmCommand?>(null) }
+                var plan by remember { mutableStateOf<AssistantPlan?>(null) }
+                var target by remember { mutableStateOf<AlarmEntity?>(null) }
+                var alarms by remember { mutableStateOf<List<AlarmEntity>>(emptyList()) }
                 var message by remember { mutableStateOf("Try: Kal subah 6 baje alarm laga do") }
-                var saving by remember { mutableStateOf(false) }
+                var busy by remember { mutableStateOf(false) }
+                val dateFormat = remember { SimpleDateFormat("EEE, d MMM yyyy • h:mm a", Locale.getDefault()) }
+
                 Surface(Modifier.fillMaxSize(), color = Color(0xFFF4F6FB)) {
                     Column(
-                        Modifier.fillMaxSize().padding(22.dp),
-                        verticalArrangement = Arrangement.spacedBy(16.dp)
+                        Modifier.fillMaxSize().padding(20.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Text("ENRAL AI ASSISTANT", fontSize = 21.sp, color = Color(0xFF17243B))
-                        Text("Apni zubaan mein alarm ka command likho. Pehle preview dekho, phir confirm karo.", color = Color(0xFF718096))
+                        Text("ENRAL MINI AI", fontSize = 22.sp, color = Color(0xFF17243B))
+                        Text(
+                            "Text likho. AI alarm create, edit, delete, pause, resume aur list kar sakta hai. Ye offline assistant hai.",
+                            color = Color(0xFF718096), fontSize = 13.sp
+                        )
                         OutlinedTextField(
                             value = command,
-                            onValueChange = { command = it; parsed = null },
+                            onValueChange = { command = it; plan = null; target = null },
                             modifier = Modifier.fillMaxWidth(),
-                            label = { Text("Your command") },
-                            placeholder = { Text("Tomorrow 7 AM / 10 minutes baad / roz 6 baje") },
+                            label = { Text("Apna command likhein") },
+                            placeholder = { Text("Kal 6 baje alarm / study alarm 8 baje kar do") },
                             minLines = 2
                         )
                         Button(
+                            enabled = !busy && command.isNotBlank(),
                             onClick = {
-                                parsed = AlarmCommandParser.parse(command)
-                                message = if (parsed == null) "Command samajh nahi aaya. Time is tarah likho: 6:30 AM ya 18:30." else "Command samajh aa gaya. Save se pehle details check karo."
+                                busy = true
+                                plan = null
+                                target = null
+                                scope.launch {
+                                    val dao = AlarmDatabase.getInstance(context).alarmDao()
+                                    val currentAlarms = withContext(Dispatchers.IO) { dao.getAll() }
+                                    alarms = currentAlarms
+                                    val understood = AlarmAssistantEngine.understand(command)
+                                    if (understood == null) {
+                                        message = "Command samajh nahi aaya. Time aur action thora clear likhein."
+                                    } else if (understood.action == AssistantAction.LIST) {
+                                        plan = understood
+                                        message = if (currentAlarms.isEmpty()) "Abhi koi alarm saved nahi hai." else "${currentAlarms.size} alarm(s) mil gaye."
+                                    } else {
+                                        plan = understood
+                                        val matches = findTargets(currentAlarms, understood.targetQuery)
+                                        when {
+                                            understood.action == AssistantAction.CREATE -> message = "Command samajh aa gaya. Save se pehle preview check karein."
+                                            matches.size == 1 -> {
+                                                target = matches.first()
+                                                message = "Target alarm mil gaya. Confirm karne se pehle details check karein."
+                                            }
+                                            matches.isEmpty() -> {
+                                                plan = null
+                                                message = "Target alarm nahi mila. Alarm ka naam ya category likhein, jaise 'Study' ya 'Work'."
+                                            }
+                                            else -> {
+                                                plan = null
+                                                message = "Is naam se multiple alarms mile. Command mein unique alarm ka label likhein."
+                                            }
+                                        }
+                                    }
+                                    busy = false
+                                }
                             },
                             modifier = Modifier.fillMaxWidth()
-                        ) { Text("Understand command") }
-                        parsed?.let { item ->
+                        ) { Text(if (busy) "Thinking..." else "Understand") }
+
+                        plan?.let { currentPlan ->
                             Card(shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
                                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Text("ALARM PREVIEW", color = Color(0xFF5267E8))
-                                    Text(item.label, style = MaterialTheme.typography.titleMedium)
-                                    Text(SimpleDateFormat("EEE, d MMM yyyy • h:mm a", Locale.getDefault()).format(Date(item.triggerAtMillis)))
-                                    Text("Repeat: ${item.repeatType.lowercase().replaceFirstChar { it.uppercase() }}")
-                                    Text("Category: ${item.category}")
-                                    Button(
-                                        enabled = !saving,
-                                        onClick = {
-                                            saving = true
-                                            scope.launch {
-                                                val dao = AlarmDatabase.getInstance(context).alarmDao()
-                                                val alarm = AlarmEntity(
-                                                    label = item.label,
-                                                    triggerAtMillis = item.triggerAtMillis,
-                                                    repeatType = item.repeatType,
-                                                    repeatDays = item.repeatDays,
-                                                    category = item.category
-                                                )
-                                                runCatching {
-                                                    val id = withContext(Dispatchers.IO) { dao.upsert(alarm) }
-                                                    AlarmScheduler(context).schedule(alarm.copy(id = id))
-                                                }.onSuccess {
-                                                    message = "Alarm successfully saved."
-                                                    parsed = null
-                                                    command = ""
-                                                }.onFailure {
-                                                    message = "Save failed: ${it.localizedMessage ?: "unknown error"}"
+                                    Text("ACTION PREVIEW", color = Color(0xFF5267E8))
+                                    Text(actionTitle(currentPlan.action), style = MaterialTheme.typography.titleMedium)
+                                    when (currentPlan.action) {
+                                        AssistantAction.CREATE -> currentPlan.alarm?.let { item ->
+                                            Text(item.label, style = MaterialTheme.typography.titleSmall)
+                                            Text(dateFormat.format(Date(item.triggerAtMillis)))
+                                            Text("Repeat: ${item.repeatType.lowercase().replaceFirstChar { it.uppercase() }}")
+                                            Text("Category: ${item.category}")
+                                        }
+                                        AssistantAction.EDIT -> target?.let { existing ->
+                                            Text("Alarm: ${existing.label}")
+                                            Text("Old time: ${dateFormat.format(Date(existing.triggerAtMillis))}")
+                                            currentPlan.alarm?.let { Text("New time: ${dateFormat.format(Date(it.triggerAtMillis))}") }
+                                        }
+                                        AssistantAction.DELETE, AssistantAction.PAUSE, AssistantAction.RESUME -> target?.let {
+                                            Text("${it.label} • ${dateFormat.format(Date(it.triggerAtMillis))}")
+                                        }
+                                        AssistantAction.LIST -> {
+                                            if (alarms.isEmpty()) Text("No saved alarms.")
+                                            else LazyColumn(Modifier.heightIn(max = 240.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                items(alarms, key = { it.id }) { alarm ->
+                                                    Text(
+                                                        "${alarm.label} — ${dateFormat.format(Date(alarm.triggerAtMillis))} • ${if (alarm.enabled) "Active" else "Paused"}",
+                                                        fontSize = 13.sp
+                                                    )
                                                 }
-                                                saving = false
                                             }
-                                        },
-                                        modifier = Modifier.fillMaxWidth()
-                                    ) { Text(if (saving) "Saving..." else "Confirm & save alarm") }
+                                        }
+                                    }
+                                    if (currentPlan.action != AssistantAction.LIST) {
+                                        Button(
+                                            enabled = !busy,
+                                            onClick = {
+                                                busy = true
+                                                scope.launch {
+                                                    val dao = AlarmDatabase.getInstance(context).alarmDao()
+                                                    val scheduler = AlarmScheduler(context)
+                                                    runCatching {
+                                                        withContext(Dispatchers.IO) {
+                                                            when (currentPlan.action) {
+                                                                AssistantAction.CREATE -> {
+                                                                    val item = currentPlan.alarm!!
+                                                                    val alarm = AlarmEntity(
+                                                                        label = item.label,
+                                                                        triggerAtMillis = item.triggerAtMillis,
+                                                                        repeatType = item.repeatType,
+                                                                        repeatDays = item.repeatDays,
+                                                                        category = item.category
+                                                                    )
+                                                                    val id = dao.upsert(alarm)
+                                                                    scheduler.schedule(alarm.copy(id = id))
+                                                                }
+                                                                AssistantAction.EDIT -> {
+                                                                    val old = target!!
+                                                                    val parsed = currentPlan.alarm!!
+                                                                    scheduler.cancel(old.id)
+                                                                    val updated = old.copy(
+                                                                        triggerAtMillis = parsed.triggerAtMillis,
+                                                                        repeatType = if (parsed.repeatType != "NONE") parsed.repeatType else old.repeatType,
+                                                                        repeatDays = if (parsed.repeatDays.isNotBlank()) parsed.repeatDays else old.repeatDays
+                                                                    )
+                                                                    dao.upsert(updated)
+                                                                    scheduler.schedule(updated)
+                                                                }
+                                                                AssistantAction.DELETE -> {
+                                                                    val old = target!!
+                                                                    scheduler.cancel(old.id)
+                                                                    dao.delete(old.id)
+                                                                }
+                                                                AssistantAction.PAUSE -> {
+                                                                    val old = target!!
+                                                                    scheduler.cancel(old.id)
+                                                                    dao.setEnabled(old.id, false)
+                                                                }
+                                                                AssistantAction.RESUME -> {
+                                                                    val old = target!!
+                                                                    dao.setEnabled(old.id, true)
+                                                                    scheduler.schedule(old.copy(enabled = true))
+                                                                }
+                                                                AssistantAction.LIST -> Unit
+                                                            }
+                                                        }
+                                                    }.onSuccess {
+                                                        message = when (currentPlan.action) {
+                                                            AssistantAction.CREATE -> "Alarm save ho gaya."
+                                                            AssistantAction.EDIT -> "Alarm update ho gaya."
+                                                            AssistantAction.DELETE -> "Alarm delete ho gaya."
+                                                            AssistantAction.PAUSE -> "Alarm pause ho gaya."
+                                                            AssistantAction.RESUME -> "Alarm resume ho gaya."
+                                                            AssistantAction.LIST -> "Alarms displayed."
+                                                        }
+                                                        plan = null
+                                                        target = null
+                                                        command = ""
+                                                    }.onFailure {
+                                                        message = "Action complete nahi hui: ${it.localizedMessage ?: "unknown error"}"
+                                                    }
+                                                    busy = false
+                                                }
+                                            },
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) { Text(if (busy) "Working..." else "Confirm action") }
+                                    }
                                 }
                             }
                         }
                         Text(message, color = Color(0xFF718096), fontSize = 13.sp)
-                        Text("Examples: 'kal subah 6 baje', 'in 15 minutes', 'every day at 7 AM', 'parhai 8 PM daily'.", color = Color(0xFF718096), fontSize = 12.sp)
+                        Text(
+                            "Examples: 'Kal subah 6 baje alarm laga do' • 'Study alarm 8 baje kar do' • 'Work alarm pause karo' • 'Mere alarms dikhao'",
+                            color = Color(0xFF718096), fontSize = 12.sp
+                        )
+                        Spacer(Modifier.weight(1f))
                         OutlinedButton(onClick = { finish() }, modifier = Modifier.fillMaxWidth()) { Text("Back to alarms") }
                     }
                 }
             }
         }
+    }
+
+    private fun findTargets(alarms: List<AlarmEntity>, query: String): List<AlarmEntity> {
+        val terms = query.lowercase(Locale.ROOT).split(Regex("""[^a-z0-9]+""")).filter { it.length > 1 }
+        if (terms.isEmpty()) return if (alarms.size == 1) alarms else emptyList()
+        return alarms.filter { alarm ->
+            val haystack = "${alarm.label} ${alarm.category}".lowercase(Locale.ROOT)
+            terms.any { term -> haystack.contains(term) }
+        }
+    }
+
+    private fun actionTitle(action: AssistantAction): String = when (action) {
+        AssistantAction.CREATE -> "Create alarm"
+        AssistantAction.EDIT -> "Edit alarm"
+        AssistantAction.DELETE -> "Delete alarm"
+        AssistantAction.PAUSE -> "Pause alarm"
+        AssistantAction.RESUME -> "Resume alarm"
+        AssistantAction.LIST -> "Your alarms"
     }
 }
