@@ -259,6 +259,7 @@ private fun AlarmHome() {
         withContext(Dispatchers.IO) {
             dao.getEnabled().forEach(scheduler::schedule)
         }
+        // Keep the home-screen widget synchronized with the latest alarm data.
         UpcomingAlarmWidgetProvider.refresh(context)
     }
 
