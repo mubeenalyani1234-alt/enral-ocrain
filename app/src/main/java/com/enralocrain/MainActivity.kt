@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
@@ -118,6 +119,7 @@ private fun AlarmHome() {
     var defaultVibration by remember { mutableStateOf(context.getSharedPreferences("enral_settings", 0).getBoolean("default_vibration", true)) }
     var selectedFilter by remember { mutableStateOf("All") }
     var selectedCategory by remember { mutableStateOf("All") }
+    var alarmSearch by remember { mutableStateOf("") }
     var pendingRestore by remember { mutableStateOf<List<AlarmEntity>?>(null) }
     var backupMessage by remember { mutableStateOf("Export a backup file or restore alarms from a previous backup.") }
     var driveMessage by remember { mutableStateOf("Google Drive is ready when you connect it.") }
@@ -254,8 +256,17 @@ private fun AlarmHome() {
         "Paused" -> alarms.filterNot { it.enabled }
         else -> alarms
     }
-    val filteredAlarms = if (selectedCategory == "All") statusFilteredAlarms
-        else statusFilteredAlarms.filter { it.category == selectedCategory }
+    val categoryOptions = (listOf("Work", "Study", "Personal") + alarms.map { it.category })
+        .filter { it.isNotBlank() }.distinct().sorted()
+    val categoryFilters = listOf("All") + categoryOptions
+    val categoryFilteredAlarms = if (selectedCategory == "All") statusFilteredAlarms
+        else statusFilteredAlarms.filter { it.category.equals(selectedCategory, ignoreCase = true) }
+    val searchTerm = alarmSearch.trim()
+    val filteredAlarms = if (searchTerm.isBlank()) categoryFilteredAlarms else categoryFilteredAlarms.filter {
+        it.label.contains(searchTerm, ignoreCase = true) ||
+            it.category.contains(searchTerm, ignoreCase = true) ||
+            it.repeatType.contains(searchTerm, ignoreCase = true)
+    }
     val nextAlarm = alarms.filter {
         it.enabled && it.triggerAtMillis > System.currentTimeMillis()
     }.minByOrNull { it.triggerAtMillis }
@@ -413,8 +424,17 @@ private fun AlarmHome() {
                     )
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf("All", "Work", "Study", "Personal").forEach { category ->
+            OutlinedTextField(
+                value = alarmSearch,
+                onValueChange = { alarmSearch = it },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                label = { Text("Search alarms") },
+                placeholder = { Text("Name, category or repeat type") },
+                shape = RoundedCornerShape(14.dp)
+            )
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                items(categoryFilters, key = { it }) { category ->
                     FilterChip(
                         selected = selectedCategory == category,
                         onClick = { selectedCategory = category },
@@ -689,10 +709,19 @@ private fun CreateAlarmDialog(
                     shape = RoundedCornerShape(14.dp)
                 )
                 Text("CATEGORY", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                OutlinedTextField(
+                    value = category,
+                    onValueChange = { category = it.take(24) },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    label = { Text("Category name") },
+                    placeholder = { Text("e.g. Fitness, Family, Projects") },
+                    shape = RoundedCornerShape(14.dp)
+                )
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
                     listOf("Work", "Study", "Personal").forEach { option ->
                         FilterChip(
-                            selected = category == option,
+                            selected = category.equals(option, ignoreCase = true),
                             onClick = { category = option },
                             label = { Text(option, fontSize = 11.sp) }
                         )
@@ -800,7 +829,8 @@ private fun CreateAlarmDialog(
                 onClick = {
                     if (selectedAt <= System.currentTimeMillis()) error = "Please choose a future date and time."
                     else if (repeatType == "WEEKLY" && selectedDays.isEmpty()) error = "Select at least one weekday."
-                    else onSave(label.trim(), selectedAt, repeatType, selectedDays.sorted().joinToString(","), ringtoneUri, vibrationEnabled, category)
+                    else if (category.isBlank()) error = "Enter a category name."
+                    else onSave(label.trim(), selectedAt, repeatType, selectedDays.sorted().joinToString(","), ringtoneUri, vibrationEnabled, category.trim())
                 },
                 shape = RoundedCornerShape(12.dp)
             ) { Text(if (initialAlarm == null) "Save alarm" else "Update alarm") }
