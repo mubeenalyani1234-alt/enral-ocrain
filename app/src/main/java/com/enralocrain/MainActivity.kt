@@ -42,6 +42,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -126,6 +127,8 @@ private fun AlarmHome() {
     var showHistoryDialog by remember { mutableStateOf(false) }
     var editingAlarm by remember { mutableStateOf<AlarmEntity?>(null) }
     var defaultVibration by remember { mutableStateOf(context.getSharedPreferences("enral_settings", 0).getBoolean("default_vibration", true)) }
+    var alarmStartVolume by remember { mutableStateOf(context.getSharedPreferences("enral_settings", 0).getInt("alarm_start_volume_percent", 15).coerceIn(5, 50).toFloat()) }
+    var alarmRampDuration by remember { mutableStateOf(context.getSharedPreferences("enral_settings", 0).getInt("alarm_volume_ramp_seconds", 12).coerceIn(5, 60).toFloat()) }
     var selectedFilter by remember { mutableStateOf("All") }
     var selectedCategory by remember { mutableStateOf("All") }
     var alarmSearch by remember { mutableStateOf("") }
@@ -564,6 +567,7 @@ private fun AlarmHome() {
                         val result = runCatching {
                             withContext(Dispatchers.IO) { alarms.forEach { scheduler.cancel(it.id) }; dao.replaceAll(restored) }
                             withContext(Dispatchers.IO) { restored.filter { it.enabled }.forEach(scheduler::schedule) }
+                            UpcomingAlarmWidgetProvider.refresh(context)
                         }
                         backupMessage = if (result.isSuccess) "Restore complete: ${restored.size} alarm(s)." else "Restore failed: ${result.exceptionOrNull()?.localizedMessage ?: "unknown error"}"
                         Toast.makeText(context, backupMessage, Toast.LENGTH_LONG).show()
@@ -626,6 +630,19 @@ private fun AlarmHome() {
                         })
                     }
                     Text("Existing alarms keep their own sound and vibration settings.", color = Muted, fontSize = 12.sp)
+                    androidx.compose.material3.HorizontalDivider()
+                    Text("GRADUAL ALARM VOLUME", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Text("Starting volume: ${alarmStartVolume.toInt()}%", color = Ink, fontSize = 13.sp)
+                    Slider(value = alarmStartVolume, onValueChange = {
+                        alarmStartVolume = it
+                        context.getSharedPreferences("enral_settings", 0).edit().putInt("alarm_start_volume_percent", it.toInt()).apply()
+                    }, valueRange = 5f..50f, steps = 8)
+                    Text("Reach full volume in ${alarmRampDuration.toInt()} seconds", color = Ink, fontSize = 13.sp)
+                    Slider(value = alarmRampDuration, onValueChange = {
+                        alarmRampDuration = it
+                        context.getSharedPreferences("enral_settings", 0).edit().putInt("alarm_volume_ramp_seconds", it.toInt()).apply()
+                    }, valueRange = 5f..60f, steps = 10)
+                    Text("Applies to alarms started after saving these settings.", color = Muted, fontSize = 11.sp)
                     androidx.compose.material3.HorizontalDivider()
                     Text("BACKUP & RESTORE", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                     Button(onClick = { exportBackupLauncher.launch("enral-ocrain-backup.json") }, modifier = Modifier.fillMaxWidth()) {
