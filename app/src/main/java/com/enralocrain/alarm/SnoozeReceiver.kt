@@ -6,35 +6,48 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import com.enralocrain.data.AlarmHistoryLogger
+import com.enralocrain.data.AlarmDatabase
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 
 class SnoozeReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val alarmId = intent.getLongExtra(AlarmReceiver.EXTRA_ALARM_ID, -1L)
         if (alarmId < 0L) return
-
-        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-        val snoozeIntent = Intent(context, AlarmReceiver::class.java)
-            .putExtra(AlarmReceiver.EXTRA_ALARM_ID, alarmId)
-            .putExtra(AlarmReceiver.EXTRA_IS_SNOOZE, true)
-        val operation = PendingIntent.getBroadcast(
-            context,
-            alarmId.toInt() xor SNOOZE_REQUEST_CODE_XOR,
-            snoozeIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or immutableFlag()
-        )
-        val requestedMinutes = intent.getIntExtra(EXTRA_SNOOZE_MINUTES, DEFAULT_SNOOZE_MINUTES)
-        val snoozeMinutes = requestedMinutes.coerceIn(MIN_SNOOZE_MINUTES, MAX_SNOOZE_MINUTES)
-        val triggerAt = System.currentTimeMillis() + snoozeMinutes * 60_000L
-        val showApp = PendingIntent.getActivity(
-            context,
-            0,
-            Intent(context, com.enralocrain.MainActivity::class.java),
-            PendingIntent.FLAG_UPDATE_CURRENT or immutableFlag()
-        )
-        alarmManager.setAlarmClock(AlarmManager.AlarmClockInfo(triggerAt, showApp), operation)
-        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
-        manager.cancel(alarmId.toInt())
-        context.sendBroadcast(Intent(AlarmRingingActivity.ACTION_FINISH).setPackage(context.packageName))
+        val pendingResult = goAsync()
+        val appContext = context.applicationContext
+        CoroutineScope(Dispatchers.IO).launch {
+            try {
+                val requestedMinutes = intent.getIntExtra(EXTRA_SNOOZE_MINUTES, DEFAULT_SNOOZE_MINUTES)
+                val snoozeMinutes = requestedMinutes.coerceIn(MIN_SNOOZE_MINUTES, MAX_SNOOZE_MINUTES)
+                AlarmHistoryLogger.record(appContext, alarmId, "SNOOZE")
+                val alarmManager = appContext.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+                val snoozeIntent = Intent(appContext, AlarmReceiver::class.java)
+                    .putExtra(AlarmReceiver.EXTRA_ALARM_ID, alarmId)
+                    .putExtra(AlarmReceiver.EXTRA_IS_SNOOZE, true)
+                val operation = PendingIntent.getBroadcast(
+                    appContext,
+                    alarmId.toInt() xor SNOOZE_REQUEST_CODE_XOR,
+                    snoozeIntent,
+                    PendingIntent.FLAG_UPDATE_CURRENT or immutableFlag()
+                )
+                val triggerAt = System.currentTimeMillis() + snoozeMinutes * 60_000L
+                val showApp = PendingIntent.getActivity(
+                    appContext,
+                    0,
+                    Intent(appContext, com.enralocrain.MainActivity::class.java),
+                    PendingIntent.FLAG_UPDATE_CURRENT or immutableFlag()
+                )
+                alarmManager.setAlarmClock(AlarmManager.AlarmClockInfo(triggerAt, showApp), operation)
+                val manager = appContext.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
+                manager.cancel(alarmId.toInt())
+                appContext.sendBroadcast(Intent(AlarmRingingActivity.ACTION_FINISH).setPackage(appContext.packageName))
+            } finally {
+                pendingResult.finish()
+            }
+        }
     }
 
     private fun immutableFlag(): Int =
