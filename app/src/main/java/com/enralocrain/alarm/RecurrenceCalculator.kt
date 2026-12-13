@@ -48,12 +48,17 @@ object RecurrenceCalculator {
         val candidate = original.clone() as Calendar
         repeat(MAX_SEARCH_STEPS) {
             when (alarm.repeatType) {
-                "DAILY" -> candidate.add(Calendar.DAY_OF_YEAR, 1)
+                "DAILY" -> candidate.add(Calendar.DAY_OF_YEAR, alarm.repeatInterval.coerceIn(1, 365))
                 "WEEKLY" -> {
-                    candidate.add(Calendar.DAY_OF_YEAR, 1)
-                    while ((weekdayKeys[candidate.get(Calendar.DAY_OF_WEEK)] ?: "") !in selectedDays) {
+                    var daySteps = 0
+                    val anchorWeekdayOffset = (original.get(Calendar.DAY_OF_WEEK) + 5) % 7
+                    do {
                         candidate.add(Calendar.DAY_OF_YEAR, 1)
-                    }
+                        daySteps++
+                        val weekIndex = (daySteps + anchorWeekdayOffset) / 7
+                        val intervalWeek = weekIndex > 0 && weekIndex % alarm.repeatInterval.coerceIn(1, 52) == 0
+                        val selectedWeekday = (weekdayKeys[candidate.get(Calendar.DAY_OF_WEEK)] ?: "") in selectedDays
+                    } while (!intervalWeek || !selectedWeekday)
                 }
                 "MONTHLY" -> {
                     candidate.set(Calendar.DAY_OF_MONTH, 1)
