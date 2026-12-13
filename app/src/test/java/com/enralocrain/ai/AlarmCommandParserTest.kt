@@ -1,0 +1,57 @@
+package com.enralocrain.ai
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Test
+import java.util.Calendar
+
+class AlarmCommandParserTest {
+    private fun timestamp(year: Int, month: Int, day: Int, hour: Int = 9, minute: Int = 0): Long =
+        Calendar.getInstance().apply {
+            clear()
+            set(year, month, day, hour, minute, 0)
+        }.timeInMillis
+
+    @Test
+    fun parsesEnglishRelativeMinutes() {
+        val now = timestamp(2026, Calendar.DECEMBER, 13)
+        val result = AlarmCommandParser.parse("in 15 minutes", now)
+        assertNotNull(result)
+        assertEquals(now + 15 * 60_000L, result!!.triggerAtMillis)
+    }
+
+    @Test
+    fun parsesRomanUrduRelativeMinutes() {
+        val now = timestamp(2026, Calendar.DECEMBER, 13)
+        val result = AlarmCommandParser.parse("10 minutes baad", now)
+        assertNotNull(result)
+        assertEquals(now + 10 * 60_000L, result!!.triggerAtMillis)
+    }
+
+    @Test
+    fun parsesTomorrowMorning() {
+        val now = timestamp(2026, Calendar.DECEMBER, 13, 20)
+        val result = AlarmCommandParser.parse("kal subah 6 baje", now)
+        assertNotNull(result)
+        val expected = timestamp(2026, Calendar.DECEMBER, 14, 6)
+        assertEquals(expected, result!!.triggerAtMillis)
+    }
+
+    @Test
+    fun parsesMultipleWeeklyDays() {
+        val now = timestamp(2026, Calendar.DECEMBER, 13, 8)
+        val result = AlarmCommandParser.parse("Monday Wednesday Friday at 7 AM", now)
+        assertNotNull(result)
+        assertEquals("WEEKLY", result!!.repeatType)
+        assertEquals("MON,WED,FRI", result.repeatDays)
+        val expected = timestamp(2026, Calendar.DECEMBER, 14, 7)
+        assertEquals(expected, result.triggerAtMillis)
+    }
+
+    @Test
+    fun rejectsBlankAndUnrecognizedCommands() {
+        assertNull(AlarmCommandParser.parse("  "))
+        assertNull(AlarmCommandParser.parse("make it happen"))
+    }
+}
