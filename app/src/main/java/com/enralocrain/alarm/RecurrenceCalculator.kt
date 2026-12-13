@@ -56,7 +56,7 @@ object RecurrenceCalculator {
                         candidate.add(Calendar.DAY_OF_YEAR, 1)
                         daySteps++
                         val weekIndex = (daySteps + anchorWeekdayOffset) / 7
-                        val intervalWeek = weekIndex > 0 && weekIndex % alarm.repeatInterval.coerceIn(1, 52) == 0
+                        val intervalWeek = weekIndex % alarm.repeatInterval.coerceIn(1, 52) == 0
                         val selectedWeekday = (weekdayKeys[candidate.get(Calendar.DAY_OF_WEEK)] ?: "") in selectedDays
                         if (intervalWeek && selectedWeekday && candidate.timeInMillis > nowMillis) {
                             return candidate.timeInMillis
