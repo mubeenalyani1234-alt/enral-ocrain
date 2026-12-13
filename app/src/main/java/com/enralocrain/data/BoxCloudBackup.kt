@@ -46,8 +46,7 @@ object BoxCloudBackup {
                 )
                 output.write("--$boundary--\r\n".toByteArray(Charsets.UTF_8))
             }
-            val response = JSONObject(readResponse(connection))
-            val entries = response.optJSONArray("entries") ?: JSONArray()
+            val entries = JSONArray(readResponse(connection))
             require(entries.length() > 0) { "Box did not confirm the uploaded backup." }
             return if (fileId == null) "Box backup created" else "Box backup updated"
         } finally {
