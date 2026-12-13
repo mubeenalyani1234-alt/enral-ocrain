@@ -14,6 +14,9 @@ interface AlarmDao {
     @Query("SELECT * FROM alarms WHERE enabled = 1 ORDER BY triggerAtMillis ASC")
     suspend fun getEnabled(): List<AlarmEntity>
 
+    @Query("SELECT * FROM alarms WHERE id = :alarmId LIMIT 1")
+    suspend fun getById(alarmId: Long): AlarmEntity?
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(alarm: AlarmEntity): Long
 
