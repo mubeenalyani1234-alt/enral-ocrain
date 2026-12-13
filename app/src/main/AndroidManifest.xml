@@ -20,6 +20,10 @@
         </activity>
 
         <activity
+            android:name=".ai.AiAssistantActivity"
+            android:exported="false" />
+
+        <activity
             android:name=".alarm.AlarmRingingActivity"
             android:exported="false"
             android:excludeFromRecents="true"
