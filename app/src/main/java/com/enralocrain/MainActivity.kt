@@ -259,7 +259,23 @@ private fun AlarmHome() {
 
     fun saveAlarm(label: String, triggerAt: Long, repeatType: String, ringtoneUri: String?, vibrationEnabled: Boolean, repeatDays: String = "", existingId: Long = 0L) {
         scope.launch {
-            val anchorCalendar = Calendar.getInstance().apply { timeInMillis = triggerAt }
+            val weekdayKeys = mapOf(
+                Calendar.MONDAY to "MON", Calendar.TUESDAY to "TUE",
+                Calendar.WEDNESDAY to "WED", Calendar.THURSDAY to "THU",
+                Calendar.FRIDAY to "FRI", Calendar.SATURDAY to "SAT", Calendar.SUNDAY to "SUN"
+            )
+            val effectiveTriggerAt = Calendar.getInstance().apply {
+                timeInMillis = triggerAt
+                if (repeatType == "WEEKLY" && repeatDays.isNotBlank()) {
+                    val selected = repeatDays.split(",").toSet()
+                    var attempts = 0
+                    while (weekdayKeys[get(Calendar.DAY_OF_WEEK)] !in selected && attempts < 7) {
+                        add(Calendar.DAY_OF_YEAR, 1)
+                        attempts++
+                    }
+                }
+            }.timeInMillis
+            val anchorCalendar = Calendar.getInstance().apply { timeInMillis = effectiveTriggerAt }
             val anchorDay = anchorCalendar.get(Calendar.DAY_OF_MONTH)
             val anchorMonth = anchorCalendar.get(Calendar.MONTH)
             val newId = withContext(Dispatchers.IO) {
@@ -267,7 +283,7 @@ private fun AlarmHome() {
                     AlarmEntity(
                         id = existingId,
                         label = label,
-                        triggerAtMillis = triggerAt,
+                        triggerAtMillis = effectiveTriggerAt,
                         enabled = true,
                         repeatType = repeatType,
                         repeatDays = repeatDays,
@@ -282,7 +298,7 @@ private fun AlarmHome() {
                 AlarmEntity(
                     id = if (existingId != 0L) existingId else newId,
                     label = label,
-                    triggerAtMillis = triggerAt,
+                    triggerAtMillis = effectiveTriggerAt,
                     enabled = true,
                     repeatType = repeatType,
                     repeatDays = repeatDays,
