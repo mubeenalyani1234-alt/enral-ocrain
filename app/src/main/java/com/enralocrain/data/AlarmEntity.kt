@@ -11,5 +11,7 @@ data class AlarmEntity(
     val enabled: Boolean = true,
     // Repeat options are expanded in the recurrence implementation.
     val repeatType: String = "NONE",
-    val repeatDays: String = ""
+    val repeatDays: String = "",
+    val ringtoneUri: String? = null,
+    val vibrationEnabled: Boolean = true
 )
