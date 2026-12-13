@@ -29,7 +29,7 @@ object AlarmCommandParser {
         val selectedDays = weekdayTokens
             .filterValues { tokens -> tokens.any { token -> Regex("""\b${Regex.escape(token)}\b""").containsMatchIn(input) } }
             .keys
-            .sorted()
+            .sortedBy { if (it == Calendar.SUNDAY) 7 else it - 1 }
         val repeat = when {
             selectedDays.isNotEmpty() -> "WEEKLY"
             listOf("every day", "daily", "roz", "har roz").any { input.contains(it) } -> "DAILY"
