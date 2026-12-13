@@ -18,14 +18,14 @@ object AlarmCommandParser {
 
         val repeat = when {
             listOf("every day", "daily", "roz", "har roz", "daily").any { input.contains(it) } -> "DAILY"
-            listOf("every week", "weekly", "har haftay", "haftay").any(input::contains) -> "WEEKLY"
-            listOf("every month", "monthly", "har mahine").any(input::contains) -> "MONTHLY"
-            listOf("every year", "yearly", "har saal").any(input::contains) -> "YEARLY"
+            listOf("every week", "weekly", "har haftay", "haftay").any { input.contains(it) } -> "WEEKLY"
+            listOf("every month", "monthly", "har mahine").any { input.contains(it) } -> "MONTHLY"
+            listOf("every year", "yearly", "har saal").any { input.contains(it) } -> "YEARLY"
             else -> "NONE"
         }
 
-        val relative = Regex("""in\\s+(\\d+)\\s+(minute|minutes|min|hour|hours|day|days)""").find(input)
-        val urduRelative = Regex("""(\\d+)\\s+(minute|minutes|min|hour|hours)\\s+baad""").find(input)
+        val relative = Regex("""in\s+(\d+)\s+(minute|minutes|min|hour|hours|day|days)""").find(input)
+        val urduRelative = Regex("""(\d+)\s+(minute|minutes|min|hour|hours)\s+baad""").find(input)
         if (relative != null || urduRelative != null) {
             val match = relative ?: urduRelative!!
             val amount = match.groupValues[1].toLongOrNull() ?: return null
@@ -39,7 +39,7 @@ object AlarmCommandParser {
             return ParsedAlarmCommand("Quick reminder", at, repeat)
         }
 
-        val timeMatch = Regex("""(?:at\\s*)?(\\d{1,2})(?::(\\d{2}))?\\s*(am|pm)?(?:\\s*baje)?""").find(input)
+        val timeMatch = Regex("""(?:at\s*)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)?(?:\s*baje)?""").find(input)
             ?: return null
         var hour = timeMatch.groupValues[1].toIntOrNull() ?: return null
         val minute = timeMatch.groupValues[2].toIntOrNull() ?: 0
