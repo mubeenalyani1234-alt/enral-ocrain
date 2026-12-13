@@ -20,6 +20,8 @@ object AlarmBackup {
                 put("repeatDays", alarm.repeatDays)
                 put("ringtoneUri", alarm.ringtoneUri ?: JSONObject.NULL)
                 put("vibrationEnabled", alarm.vibrationEnabled)
+                put("recurrenceDayOfMonth", alarm.recurrenceDayOfMonth)
+                put("recurrenceMonth", alarm.recurrenceMonth)
             })
         }
         return JSONObject().apply {
@@ -46,7 +48,18 @@ object AlarmBackup {
             require(triggerAt > 0L) { "Backup contains an invalid alarm date." }
             require(repeat in setOf("NONE", "DAILY", "WEEKLY", "MONTHLY", "YEARLY")) { "Backup contains an unknown repeat setting." }
             val ringtone = if (item.isNull("ringtoneUri")) null else item.optString("ringtoneUri").takeIf { it.isNotBlank() }
-            restored += AlarmEntity(id, item.optString("label", ""), triggerAt, item.optBoolean("enabled", true), repeat, item.optString("repeatDays", ""), ringtone, item.optBoolean("vibrationEnabled", true))
+            restored += AlarmEntity(
+                id = id,
+                label = item.optString("label", ""),
+                triggerAtMillis = triggerAt,
+                enabled = item.optBoolean("enabled", true),
+                repeatType = repeat,
+                repeatDays = item.optString("repeatDays", ""),
+                ringtoneUri = ringtone,
+                vibrationEnabled = item.optBoolean("vibrationEnabled", true),
+                recurrenceDayOfMonth = item.optInt("recurrenceDayOfMonth", 0),
+                recurrenceMonth = item.optInt("recurrenceMonth", -1)
+            )
         }
         return restored
     }
