@@ -1,0 +1,146 @@
+package com.enralocrain.alarm
+
+import android.app.Activity
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.media.AudioAttributes
+import android.media.Ringtone
+import android.media.RingtoneManager
+import android.os.Build
+import android.os.Bundle
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.view.Gravity
+import android.view.WindowManager
+import android.widget.Button
+import android.widget.LinearLayout
+import android.widget.TextView
+import androidx.core.content.ContextCompat
+
+class AlarmRingingActivity : Activity() {
+    private var ringtone: Ringtone? = null
+    private var vibrator: Vibrator? = null
+    private var alarmId: Long = -1L
+
+    private val finishReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            finish()
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        alarmId = intent.getLongExtra(AlarmReceiver.EXTRA_ALARM_ID, -1L)
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+            setShowWhenLocked(true)
+            setTurnScreenOn(true)
+        } else {
+            @Suppress("DEPRECATION")
+            window.addFlags(
+                WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
+                    WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
+            )
+        }
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+
+        val filter = IntentFilter(ACTION_FINISH)
+        ContextCompat.registerReceiver(
+            this, finishReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED
+        )
+
+        val layout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(32, 48, 32, 48)
+        }
+        layout.addView(TextView(this).apply {
+            text = "ENRAL OCRAIN"
+            textSize = 30f
+            gravity = Gravity.CENTER
+        }, matchWidth())
+        layout.addView(TextView(this).apply {
+            text = "Alarm is ringing"
+            textSize = 22f
+            gravity = Gravity.CENTER
+            setPadding(0, 24, 0, 40)
+        }, matchWidth())
+
+        layout.addView(Button(this).apply {
+            text = "Snooze 10 minutes"
+            setOnClickListener {
+                sendBroadcast(Intent(this@AlarmRingingActivity, SnoozeReceiver::class.java)
+                    .putExtra(AlarmReceiver.EXTRA_ALARM_ID, alarmId))
+                finish()
+            }
+        }, matchWidth())
+        layout.addView(Button(this).apply {
+            text = "Dismiss"
+            setOnClickListener {
+                sendBroadcast(Intent(this@AlarmRingingActivity, DismissReceiver::class.java)
+                    .putExtra(AlarmReceiver.EXTRA_ALARM_ID, alarmId))
+                finish()
+            }
+        }, matchWidth())
+
+        setContentView(layout)
+        startAlarmSoundAndVibration()
+    }
+
+    private fun matchWidth() = LinearLayout.LayoutParams(
+        LinearLayout.LayoutParams.MATCH_PARENT,
+        LinearLayout.LayoutParams.WRAP_CONTENT
+    ).apply { bottomMargin = 16 }
+
+    private fun startAlarmSoundAndVibration() {
+        try {
+            val uri = RingtoneManager.getActualDefaultRingtoneUri(this, RingtoneManager.TYPE_ALARM)
+                ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+            if (uri != null) {
+                ringtone = RingtoneManager.getRingtone(this, uri)?.apply {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                        audioAttributes = AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_ALARM)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                            .build()
+                    }
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) isLooping = true
+                    play()
+                }
+            }
+        } catch (_: Exception) {
+            // Keep the visual alarm screen available if the selected system tone cannot play.
+        }
+
+        try {
+            vibrator = getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
+            if (vibrator?.hasVibrator() == true) {
+                val pattern = longArrayOf(0, 700, 350, 700, 700)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    vibrator?.vibrate(VibrationEffect.createWaveform(pattern, 0))
+                } else {
+                    @Suppress("DEPRECATION")
+                    vibrator?.vibrate(pattern, 0)
+                }
+            }
+        } catch (_: Exception) {
+            // Vibration is optional on devices without a vibrator.
+        }
+    }
+
+    override fun onDestroy() {
+        try {
+            unregisterReceiver(finishReceiver)
+        } catch (_: IllegalArgumentException) {
+        }
+        ringtone?.stop()
+        vibrator?.cancel()
+        super.onDestroy()
+    }
+
+    companion object {
+        const val ACTION_FINISH = "com.enralocrain.action.FINISH_RINGING"
+    }
+}
