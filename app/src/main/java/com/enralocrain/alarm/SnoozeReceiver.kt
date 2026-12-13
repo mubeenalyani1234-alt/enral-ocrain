@@ -32,6 +32,7 @@ class SnoozeReceiver : BroadcastReceiver() {
         alarmManager.setAlarmClock(AlarmManager.AlarmClockInfo(triggerAt, showApp), operation)
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
         manager.cancel(alarmId.toInt())
+        context.sendBroadcast(Intent(AlarmRingingActivity.ACTION_FINISH).setPackage(context.packageName))
     }
 
     private fun immutableFlag(): Int =
