@@ -4,6 +4,7 @@ import android.app.AlarmManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import com.enralocrain.MainActivity
 import android.os.Build
 import com.enralocrain.data.AlarmEntity
 
@@ -19,7 +20,7 @@ class AlarmScheduler(context: Context) {
         val showApp = PendingIntent.getActivity(
             appContext,
             0,
-            appContext.packageManager.getLaunchIntentForPackage(appContext.packageName),
+            Intent(appContext, MainActivity::class.java),
             PendingIntent.FLAG_UPDATE_CURRENT or immutableFlag()
         )
 
