@@ -4,6 +4,9 @@ import android.Manifest
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
 import android.content.pm.PackageManager
+import android.content.Intent
+import android.media.RingtoneManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -87,10 +90,21 @@ private fun AlarmHome() {
     val dao = remember { AlarmDatabase.getInstance(context).alarmDao() }
     val scheduler = remember { AlarmScheduler(context) }
     val scope = rememberCoroutineScope()
+    var pendingRingtoneUri by remember { mutableStateOf<String?>(null) }
+    var pendingVibration by remember { mutableStateOf(true) }
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
         onResult = { }
     )
+    val ringtonePickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == android.app.Activity.RESULT_OK) {
+            pendingRingtoneUri = result.data
+                ?.getParcelableExtra<Uri>(RingtoneManager.EXTRA_RINGTONE_PICKED_URI)
+                ?.toString()
+        }
+    }
     val alarms by dao.observeAll().collectAsState(initial = emptyList())
     var showCreateDialog by remember { mutableStateOf(false) }
     var selectedFilter by remember { mutableStateOf("All") }
@@ -115,7 +129,7 @@ private fun AlarmHome() {
         it.enabled && it.triggerAtMillis > System.currentTimeMillis()
     }.minByOrNull { it.triggerAtMillis }
 
-    fun saveAlarm(label: String, triggerAt: Long, repeatType: String) {
+    fun saveAlarm(label: String, triggerAt: Long, repeatType: String, ringtoneUri: String?, vibrationEnabled: Boolean) {
         scope.launch {
             val newId = withContext(Dispatchers.IO) {
                 dao.upsert(
@@ -123,7 +137,9 @@ private fun AlarmHome() {
                         label = label,
                         triggerAtMillis = triggerAt,
                         enabled = true,
-                        repeatType = repeatType
+                        repeatType = repeatType,
+                        ringtoneUri = ringtoneUri,
+                        vibrationEnabled = vibrationEnabled
                     )
                 )
             }
@@ -133,7 +149,9 @@ private fun AlarmHome() {
                     label = label,
                     triggerAtMillis = triggerAt,
                     enabled = true,
-                    repeatType = repeatType
+                    repeatType = repeatType,
+                    ringtoneUri = ringtoneUri,
+                    vibrationEnabled = vibrationEnabled
                 )
             )
         }
@@ -200,10 +218,10 @@ private fun AlarmHome() {
                 Text("QUICK SET", color = Ink, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                 Row(horizontalArrangement = Arrangement.spacedBy(9.dp), modifier = Modifier.fillMaxWidth()) {
                     QuickSetButton("In 5 min", Modifier.weight(1f)) {
-                        saveAlarm("Quick alarm", System.currentTimeMillis() + 5 * 60_000L, "NONE")
+                        saveAlarm("Quick alarm", System.currentTimeMillis() + 5 * 60_000L, "NONE", null, true)
                     }
                     QuickSetButton("In 10 min", Modifier.weight(1f)) {
-                        saveAlarm("Quick alarm", System.currentTimeMillis() + 10 * 60_000L, "NONE")
+                        saveAlarm("Quick alarm", System.currentTimeMillis() + 10 * 60_000L, "NONE", null, true)
                     }
                     QuickSetButton("Tomorrow 7 AM", Modifier.weight(1.35f)) {
                         val tomorrow = Calendar.getInstance().apply {
@@ -213,7 +231,7 @@ private fun AlarmHome() {
                             set(Calendar.SECOND, 0)
                             set(Calendar.MILLISECOND, 0)
                         }
-                        saveAlarm("Morning alarm", tomorrow.timeInMillis, "NONE")
+                        saveAlarm("Morning alarm", tomorrow.timeInMillis, "NONE", null, true)
                     }
                 }
             }
@@ -288,9 +306,19 @@ private fun AlarmHome() {
     if (showCreateDialog) {
         CreateAlarmDialog(
             onDismiss = { showCreateDialog = false },
-            onSave = { label, triggerAt, repeatType ->
-                saveAlarm(label, triggerAt, repeatType)
+            onSave = { label, triggerAt, repeatType, ringtoneUri, vibrationEnabled ->
+                saveAlarm(label, triggerAt, repeatType, ringtoneUri, vibrationEnabled)
                 showCreateDialog = false
+            },
+            onPickRingtone = {
+                val pickIntent = Intent(RingtoneManager.ACTION_RINGTONE_PICKER).apply {
+                    putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, RingtoneManager.TYPE_ALARM)
+                    putExtra(RingtoneManager.EXTRA_RINGTONE_TITLE, "Choose alarm sound")
+                    putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, false)
+                    putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, true)
+                    pendingRingtoneUri?.let { putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, Uri.parse(it)) }
+                }
+                ringtonePickerLauncher.launch(pickIntent)
             }
         )
     }
@@ -358,16 +386,20 @@ private fun AlarmCard(alarm: AlarmEntity, onToggle: (Boolean) -> Unit, onDelete:
 @Composable
 private fun CreateAlarmDialog(
     onDismiss: () -> Unit,
-    onSave: (String, Long, String) -> Unit
+    onSave: (String, Long, String, String?, Boolean) -> Unit,
+    onPickRingtone: () -> Unit
 ) {
     val context = LocalContext.current
     var label by remember { mutableStateOf("") }
     var repeatType by remember { mutableStateOf("NONE") }
+    var ringtoneUri by remember { mutableStateOf<String?>(null) }
+    var vibrationEnabled by remember { mutableStateOf(true) }
     val repeatOptions = listOf("NONE", "DAILY", "WEEKLY", "MONTHLY", "YEARLY")
     var selectedAt by remember {
         mutableStateOf(Calendar.getInstance().apply { add(Calendar.MINUTE, 2) }.timeInMillis)
     }
     var error by remember { mutableStateOf<String?>(null) }
+    val ringtoneResultKey = remember { mutableStateOf(0) }
 
     val dateText = SimpleDateFormat("EEE, d MMM yyyy", Locale.getDefault()).format(Date(selectedAt))
     val timeText = SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(selectedAt))
@@ -436,6 +468,17 @@ private fun CreateAlarmDialog(
                         modifier = Modifier.weight(1f)
                     ) { Text("TIME\n$timeText", fontSize = 11.sp) }
                 }
+                Text("ALARM SOUND", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                OutlinedButton(onClick = {
+                    onPickRingtone()
+                }, modifier = Modifier.fillMaxWidth()) {
+                    Text(if (ringtoneUri == null) "♫  System default alarm sound" else "♫  Custom ringtone selected")
+                }
+                Text("VIBRATION", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                    Text(if (vibrationEnabled) "Vibration on" else "Vibration off", modifier = Modifier.weight(1f), color = Ink)
+                    Switch(checked = vibrationEnabled, onCheckedChange = { vibrationEnabled = it })
+                }
                 Text("REPEAT", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -464,7 +507,7 @@ private fun CreateAlarmDialog(
             Button(
                 onClick = {
                     if (selectedAt <= System.currentTimeMillis()) error = "Please choose a future date and time."
-                    else onSave(label.trim(), selectedAt, repeatType)
+                    else onSave(label.trim(), selectedAt, repeatType, ringtoneUri, vibrationEnabled)
                 },
                 shape = RoundedCornerShape(12.dp)
             ) { Text("Save alarm") }
