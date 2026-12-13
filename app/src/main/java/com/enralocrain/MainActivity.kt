@@ -131,14 +131,15 @@ private fun AlarmHome() {
     if (showCreateDialog) {
         CreateAlarmDialog(
             onDismiss = { showCreateDialog = false },
-            onSave = { label, triggerAt ->
+            onSave = { label, triggerAt, repeatType ->
                 scope.launch {
                     val newId = withContext(Dispatchers.IO) {
                         dao.upsert(
                             AlarmEntity(
                                 label = label,
                                 triggerAtMillis = triggerAt,
-                                enabled = true
+                                enabled = true,
+                                repeatType = repeatType
                             )
                         )
                     }
@@ -147,7 +148,8 @@ private fun AlarmHome() {
                             id = newId,
                             label = label,
                             triggerAtMillis = triggerAt,
-                            enabled = true
+                            enabled = true,
+                            repeatType = repeatType
                         )
                     )
                     showCreateDialog = false
@@ -193,10 +195,12 @@ private fun AlarmRow(
 @Composable
 private fun CreateAlarmDialog(
     onDismiss: () -> Unit,
-    onSave: (String, Long) -> Unit
+    onSave: (String, Long, String) -> Unit
 ) {
     val context = LocalContext.current
     var label by remember { mutableStateOf("") }
+    var repeatType by remember { mutableStateOf("NONE") }
+    val repeatOptions = listOf("NONE", "DAILY", "WEEKLY", "MONTHLY", "YEARLY")
     var selectedAt by remember {
         mutableStateOf(Calendar.getInstance().apply { add(Calendar.MINUTE, 2) }.timeInMillis)
     }
@@ -218,6 +222,11 @@ private fun CreateAlarmDialog(
                     label = { Text("Alarm label (optional)") },
                     singleLine = true
                 )
+                TextButton(onClick = {
+                    repeatType = repeatOptions[(repeatOptions.indexOf(repeatType) + 1) % repeatOptions.size]
+                }) {
+                    Text("Repeat: ${repeatType.lowercase().replaceFirstChar { it.uppercase() }} (tap to change)")
+                }
                 TextButton(onClick = {
                     val calendar = Calendar.getInstance().apply { timeInMillis = selectedAt }
                     DatePickerDialog(
@@ -269,7 +278,7 @@ private fun CreateAlarmDialog(
                 if (selectedAt <= System.currentTimeMillis()) {
                     error = "Choose a future date and time."
                 } else {
-                    onSave(label.trim(), selectedAt)
+                    onSave(label.trim(), selectedAt, repeatType)
                 }
             }) {
                 Text("Save")
