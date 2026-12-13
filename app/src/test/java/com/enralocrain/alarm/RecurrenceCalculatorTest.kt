@@ -77,4 +77,31 @@ class RecurrenceCalculatorTest {
         assertNull(RecurrenceCalculator.nextOccurrence(disabled, date(2026, Calendar.JANUARY, 2)))
         assertNull(RecurrenceCalculator.nextOccurrence(oneTime, date(2026, Calendar.JANUARY, 2)))
     }
+    @Test
+    fun everySecondDayRepeatsAfterTwoDays() {
+        val alarm = AlarmEntity(
+            triggerAtMillis = date(2026, Calendar.JANUARY, 10),
+            repeatType = "DAILY",
+            repeatInterval = 2
+        )
+        assertEquals(
+            date(2026, Calendar.JANUARY, 12),
+            RecurrenceCalculator.nextOccurrence(alarm, date(2026, Calendar.JANUARY, 10, 9))
+        )
+    }
+
+    @Test
+    fun everySecondWeekKeepsSelectedWeekdays() {
+        val alarm = AlarmEntity(
+            triggerAtMillis = date(2026, Calendar.JANUARY, 5),
+            repeatType = "WEEKLY",
+            repeatDays = "MON,FRI",
+            repeatInterval = 2
+        )
+        assertEquals(
+            date(2026, Calendar.JANUARY, 16),
+            RecurrenceCalculator.nextOccurrence(alarm, date(2026, Calendar.JANUARY, 9, 9))
+        )
+    }
+
 }
