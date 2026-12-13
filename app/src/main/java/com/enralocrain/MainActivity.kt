@@ -96,7 +96,13 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun AlarmHome() {
     val context = LocalContext.current
-    val dao = remember { AlarmDatabase.getInstance(context).alarmDao() }
+    val database = remember { AlarmDatabase.getInstance(context) }
+    val dao = remember { database.alarmDao() }
+    val historyDao = remember { database.alarmHistoryDao() }
+    val alarmHistory by historyDao.observeRecent().collectAsState(initial = emptyList())
+    val ringCount by historyDao.observeCount("RING").collectAsState(initial = 0)
+    val snoozeCount by historyDao.observeCount("SNOOZE").collectAsState(initial = 0)
+    val dismissCount by historyDao.observeCount("DISMISS").collectAsState(initial = 0)
     val scheduler = remember { AlarmScheduler(context) }
     val scope = rememberCoroutineScope()
     var pendingRingtoneUri by remember { mutableStateOf<String?>(null) }
@@ -116,6 +122,7 @@ private fun AlarmHome() {
     val alarms by dao.observeAll().collectAsState(initial = emptyList())
     var showCreateDialog by remember { mutableStateOf(false) }
     var showSettingsDialog by remember { mutableStateOf(false) }
+    var showHistoryDialog by remember { mutableStateOf(false) }
     var editingAlarm by remember { mutableStateOf<AlarmEntity?>(null) }
     var defaultVibration by remember { mutableStateOf(context.getSharedPreferences("enral_settings", 0).getBoolean("default_vibration", true)) }
     var selectedFilter by remember { mutableStateOf("All") }
@@ -350,6 +357,7 @@ private fun AlarmHome() {
                     Text("ENRAL OCRAIN", color = Ink, fontSize = 22.sp, fontWeight = FontWeight.Bold)
                     Text("YOUR TIME. YOUR CONTROL.", color = Muted, fontSize = 11.sp, letterSpacing = 1.5.sp)
                 }
+                TextButton(onClick = { showHistoryDialog = true }) { Text("History", color = Accent) }
                 TextButton(onClick = { context.startActivity(Intent(context, AiAssistantActivity::class.java)) }) { Text("✦ AI", color = Accent) }
                 TextButton(onClick = { showSettingsDialog = true }) { Text("⚙ Settings", color = Accent) }
                 Surface(color = PaleBlue, shape = RoundedCornerShape(14.dp)) {
@@ -557,6 +565,40 @@ private fun AlarmHome() {
                 }) { Text("Replace alarms") }
             },
             dismissButton = { TextButton(onClick = { pendingRestore = null }) { Text("Cancel") } }
+        )
+    }
+
+    if (showHistoryDialog) {
+        AlertDialog(
+            onDismissRequest = { showHistoryDialog = false },
+            title = { Text("Alarm History", color = Ink, fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Rang: $ringCount   •   Snoozed: $snoozeCount   •   Dismissed: $dismissCount", color = Muted, fontSize = 12.sp)
+                    if (alarmHistory.isEmpty()) {
+                        Text("Abhi tak koi alarm activity record nahi hui.", color = Muted, fontSize = 13.sp)
+                    } else {
+                        LazyColumn(modifier = Modifier.fillMaxWidth().height(340.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(alarmHistory, key = { it.id }) { entry ->
+                                Column(modifier = Modifier.fillMaxWidth().background(Page, RoundedCornerShape(12.dp)).padding(10.dp)) {
+                                    Text(entry.label, color = Ink, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                                    Text(
+                                        entry.eventType + " • " + SimpleDateFormat("d MMM yyyy, h:mm a", Locale.getDefault()).format(Date(entry.timestampMillis)),
+                                        color = Muted,
+                                        fontSize = 11.sp
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showHistoryDialog = false }) { Text("Done") } },
+            dismissButton = {
+                if (alarmHistory.isNotEmpty()) TextButton(onClick = {
+                    scope.launch { withContext(Dispatchers.IO) { historyDao.clearAll() } }
+                }) { Text("Clear history") }
+            }
         )
     }
 
