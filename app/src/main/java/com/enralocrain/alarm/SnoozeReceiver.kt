@@ -22,7 +22,9 @@ class SnoozeReceiver : BroadcastReceiver() {
             snoozeIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or immutableFlag()
         )
-        val triggerAt = System.currentTimeMillis() + SNOOZE_DURATION_MILLIS
+        val requestedMinutes = intent.getIntExtra(EXTRA_SNOOZE_MINUTES, DEFAULT_SNOOZE_MINUTES)
+        val snoozeMinutes = requestedMinutes.coerceIn(MIN_SNOOZE_MINUTES, MAX_SNOOZE_MINUTES)
+        val triggerAt = System.currentTimeMillis() + snoozeMinutes * 60_000L
         val showApp = PendingIntent.getActivity(
             context,
             0,
@@ -39,7 +41,10 @@ class SnoozeReceiver : BroadcastReceiver() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PendingIntent.FLAG_IMMUTABLE else 0
 
     companion object {
+        const val EXTRA_SNOOZE_MINUTES = "com.enralocrain.extra.SNOOZE_MINUTES"
         private const val SNOOZE_REQUEST_CODE_XOR = 0x5A0
-        private const val SNOOZE_DURATION_MILLIS = 10 * 60 * 1000L
+        private const val DEFAULT_SNOOZE_MINUTES = 10
+        private const val MIN_SNOOZE_MINUTES = 1
+        private const val MAX_SNOOZE_MINUTES = 60
     }
 }
