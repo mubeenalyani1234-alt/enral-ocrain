@@ -40,12 +40,11 @@ object AlarmAssistantEngine {
     }
 
     private fun extractTarget(text: String): String {
-        val cleaned = text
-            .replace(Regex("""\\b(delete|remove|cancel|pause|disable|resume|enable|unpause|edit|change|update|modify|alarm|alarms|reminder|the|my|please|mera|meri|mere|ko|ka|ki|ke|do|kar|karo|hata|mita|band|off|on|dobara|badal|tabdeel)\\b"""), " ")
-            .replace(Regex("""\\b(at|to|for|on|every|daily|weekly|monthly|yearly|roz|kal|tomorrow|baje|am|pm)\\b"""), " ")
-            .replace(Regex("""\\b\\d{1,2}(:\\d{2})?\\b"""), " ")
-            .replace(Regex("""\\s+"""), " ")
+        return text
+            .replace(Regex("""\b(delete|remove|cancel|pause|disable|resume|enable|unpause|edit|change|update|modify|alarm|alarms|reminder|the|my|please|mera|meri|mere|ko|ka|ki|ke|do|kar|karo|hata|mita|band|off|on|dobara|badal|tabdeel)\b"""), " ")
+            .replace(Regex("""\b(at|to|for|on|every|daily|weekly|monthly|yearly|roz|kal|tomorrow|baje|am|pm)\b"""), " ")
+            .replace(Regex("""\b\d{1,2}(:\d{2})?\b"""), " ")
+            .replace(Regex("""\s+"""), " ")
             .trim()
-        return cleaned
     }
 }
