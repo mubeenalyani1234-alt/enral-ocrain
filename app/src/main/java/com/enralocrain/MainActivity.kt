@@ -60,6 +60,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.enralocrain.ai.AiAssistantActivity
 import com.enralocrain.alarm.AlarmScheduler
 import com.enralocrain.data.AlarmDatabase
 import com.enralocrain.data.AlarmEntity
@@ -349,6 +350,7 @@ private fun AlarmHome() {
                     Text("ENRAL OCRAIN", color = Ink, fontSize = 22.sp, fontWeight = FontWeight.Bold)
                     Text("YOUR TIME. YOUR CONTROL.", color = Muted, fontSize = 11.sp, letterSpacing = 1.5.sp)
                 }
+                TextButton(onClick = { context.startActivity(Intent(context, AiAssistantActivity::class.java)) }) { Text("✦ AI", color = Accent) }
                 TextButton(onClick = { showSettingsDialog = true }) { Text("⚙ Settings", color = Accent) }
                 Surface(color = PaleBlue, shape = RoundedCornerShape(14.dp)) {
                     Text("V 1.0", color = Accent, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
