@@ -17,5 +17,6 @@ data class AlarmEntity(
     @ColumnInfo(defaultValue = "1") val vibrationEnabled: Boolean = true,
     @ColumnInfo(defaultValue = "0") val recurrenceDayOfMonth: Int = 0,
     @ColumnInfo(defaultValue = "-1") val recurrenceMonth: Int = -1,
-    @ColumnInfo(defaultValue = "Personal") val category: String = "Personal"
+    @ColumnInfo(defaultValue = "Personal") val category: String = "Personal",
+    @ColumnInfo(defaultValue = "1") val repeatInterval: Int = 1
 )
