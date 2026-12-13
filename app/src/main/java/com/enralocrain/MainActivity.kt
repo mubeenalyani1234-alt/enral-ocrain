@@ -259,6 +259,9 @@ private fun AlarmHome() {
 
     fun saveAlarm(label: String, triggerAt: Long, repeatType: String, ringtoneUri: String?, vibrationEnabled: Boolean, existingId: Long = 0L) {
         scope.launch {
+            val anchorCalendar = Calendar.getInstance().apply { timeInMillis = triggerAt }
+            val anchorDay = anchorCalendar.get(Calendar.DAY_OF_MONTH)
+            val anchorMonth = anchorCalendar.get(Calendar.MONTH)
             val newId = withContext(Dispatchers.IO) {
                 dao.upsert(
                     AlarmEntity(
@@ -268,7 +271,9 @@ private fun AlarmHome() {
                         enabled = true,
                         repeatType = repeatType,
                         ringtoneUri = ringtoneUri,
-                        vibrationEnabled = vibrationEnabled
+                        vibrationEnabled = vibrationEnabled,
+                        recurrenceDayOfMonth = anchorDay,
+                        recurrenceMonth = anchorMonth
                     )
                 )
             }
@@ -280,7 +285,9 @@ private fun AlarmHome() {
                     enabled = true,
                     repeatType = repeatType,
                     ringtoneUri = ringtoneUri,
-                    vibrationEnabled = vibrationEnabled
+                    vibrationEnabled = vibrationEnabled,
+                    recurrenceDayOfMonth = anchorDay,
+                    recurrenceMonth = anchorMonth
                 )
             )
         }
