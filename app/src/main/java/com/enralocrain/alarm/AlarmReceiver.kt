@@ -17,12 +17,13 @@ import kotlinx.coroutines.launch
 class AlarmReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val alarmId = intent.getLongExtra(EXTRA_ALARM_ID, -1L)
+        val isSnooze = intent.getBooleanExtra(EXTRA_IS_SNOOZE, false)
         val pendingResult = goAsync()
         val appContext = context.applicationContext
 
         CoroutineScope(Dispatchers.IO).launch {
             try {
-                if (alarmId >= 0L) {
+                if (alarmId >= 0L && !isSnooze) {
                     val dao = AlarmDatabase.getInstance(appContext).alarmDao()
                     val alarm = dao.getById(alarmId)
                     if (alarm != null && alarm.enabled) {
@@ -65,14 +66,31 @@ class AlarmReceiver : BroadcastReceiver() {
                 (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PendingIntent.FLAG_IMMUTABLE else 0)
         )
 
+        val snoozeIntent = PendingIntent.getBroadcast(
+            context,
+            alarmId.toInt() xor 0x5A0,
+            Intent(context, SnoozeReceiver::class.java).putExtra(EXTRA_ALARM_ID, alarmId),
+            PendingIntent.FLAG_UPDATE_CURRENT or
+                (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PendingIntent.FLAG_IMMUTABLE else 0)
+        )
+        val dismissIntent = PendingIntent.getBroadcast(
+            context,
+            alarmId.toInt() xor 0xD15,
+            Intent(context, DismissReceiver::class.java).putExtra(EXTRA_ALARM_ID, alarmId),
+            PendingIntent.FLAG_UPDATE_CURRENT or
+                (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PendingIntent.FLAG_IMMUTABLE else 0)
+        )
+
         val notification = NotificationCompat.Builder(context, channelId)
             .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
             .setContentTitle("ENRAL OCRAIN")
             .setContentText("Your alarm is ringing")
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setCategory(NotificationCompat.CATEGORY_ALARM)
-            .setAutoCancel(true)
+            .setAutoCancel(false)
             .setContentIntent(openApp)
+            .addAction(android.R.drawable.ic_lock_idle_alarm, "Snooze 10 min", snoozeIntent)
+            .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Dismiss", dismissIntent)
             .build()
 
         manager.notify(if (alarmId >= 0) alarmId.toInt() else 1, notification)
@@ -80,5 +98,6 @@ class AlarmReceiver : BroadcastReceiver() {
 
     companion object {
         const val EXTRA_ALARM_ID = "com.enralocrain.extra.ALARM_ID"
+        const val EXTRA_IS_SNOOZE = "com.enralocrain.extra.IS_SNOOZE"
     }
 }
