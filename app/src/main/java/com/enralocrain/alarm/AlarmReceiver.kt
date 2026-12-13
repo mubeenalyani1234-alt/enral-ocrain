@@ -33,6 +33,10 @@ class AlarmReceiver : BroadcastReceiver() {
                 vibrationEnabled = alarm?.vibrationEnabled ?: true
 
                 if (alarmId >= 0L) {
+                    if (!isSnooze) {
+                        appContext.getSharedPreferences(SnoozeReceiver.PREFERENCES_NAME, Context.MODE_PRIVATE)
+                            .edit().remove(SnoozeReceiver.SNOOZE_COUNT_PREFIX + alarmId).apply()
+                    }
                     runCatching { AlarmHistoryLogger.record(appContext, alarmId, "RING") }
                         .onFailure { Log.w(TAG, "Could not record alarm history", it) }
                 }
@@ -81,10 +85,15 @@ class AlarmReceiver : BroadcastReceiver() {
             PendingIntent.FLAG_UPDATE_CURRENT or immutableFlag()
         )
 
+        val defaultSnoozeMinutes = context.getSharedPreferences(SnoozeReceiver.PREFERENCES_NAME, Context.MODE_PRIVATE)
+            .getInt(SnoozeReceiver.KEY_DEFAULT_SNOOZE_MINUTES, SnoozeReceiver.DEFAULT_SNOOZE_MINUTES)
+            .coerceIn(1, 60)
         val snoozeIntent = PendingIntent.getBroadcast(
             context,
             alarmId.toInt() xor 0x5A0,
-            Intent(context, SnoozeReceiver::class.java).putExtra(EXTRA_ALARM_ID, alarmId),
+            Intent(context, SnoozeReceiver::class.java)
+                .putExtra(EXTRA_ALARM_ID, alarmId)
+                .putExtra(SnoozeReceiver.EXTRA_SNOOZE_MINUTES, defaultSnoozeMinutes),
             PendingIntent.FLAG_UPDATE_CURRENT or immutableFlag()
         )
         val dismissIntent = PendingIntent.getBroadcast(
@@ -103,7 +112,7 @@ class AlarmReceiver : BroadcastReceiver() {
             .setAutoCancel(false)
             .setContentIntent(fullScreenIntent)
             .setFullScreenIntent(fullScreenIntent, true)
-            .addAction(android.R.drawable.ic_lock_idle_alarm, "Snooze 10 min", snoozeIntent)
+            .addAction(android.R.drawable.ic_lock_idle_alarm, "Snooze $defaultSnoozeMinutes min", snoozeIntent)
             .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Dismiss", dismissIntent)
             .build()
 
