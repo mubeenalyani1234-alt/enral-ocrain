@@ -91,7 +91,6 @@ private fun AlarmHome() {
     val scheduler = remember { AlarmScheduler(context) }
     val scope = rememberCoroutineScope()
     var pendingRingtoneUri by remember { mutableStateOf<String?>(null) }
-    var pendingVibration by remember { mutableStateOf(true) }
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
         onResult = { }
@@ -305,6 +304,7 @@ private fun AlarmHome() {
 
     if (showCreateDialog) {
         CreateAlarmDialog(
+            ringtoneUri = pendingRingtoneUri,
             onDismiss = { showCreateDialog = false },
             onSave = { label, triggerAt, repeatType, ringtoneUri, vibrationEnabled ->
                 saveAlarm(label, triggerAt, repeatType, ringtoneUri, vibrationEnabled)
@@ -385,6 +385,7 @@ private fun AlarmCard(alarm: AlarmEntity, onToggle: (Boolean) -> Unit, onDelete:
 
 @Composable
 private fun CreateAlarmDialog(
+    ringtoneUri: String?,
     onDismiss: () -> Unit,
     onSave: (String, Long, String, String?, Boolean) -> Unit,
     onPickRingtone: () -> Unit
@@ -392,14 +393,12 @@ private fun CreateAlarmDialog(
     val context = LocalContext.current
     var label by remember { mutableStateOf("") }
     var repeatType by remember { mutableStateOf("NONE") }
-    var ringtoneUri by remember { mutableStateOf<String?>(null) }
     var vibrationEnabled by remember { mutableStateOf(true) }
     val repeatOptions = listOf("NONE", "DAILY", "WEEKLY", "MONTHLY", "YEARLY")
     var selectedAt by remember {
         mutableStateOf(Calendar.getInstance().apply { add(Calendar.MINUTE, 2) }.timeInMillis)
     }
     var error by remember { mutableStateOf<String?>(null) }
-    val ringtoneResultKey = remember { mutableStateOf(0) }
 
     val dateText = SimpleDateFormat("EEE, d MMM yyyy", Locale.getDefault()).format(Date(selectedAt))
     val timeText = SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(selectedAt))
