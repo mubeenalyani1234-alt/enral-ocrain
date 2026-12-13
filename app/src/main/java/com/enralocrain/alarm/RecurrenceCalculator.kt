@@ -35,7 +35,7 @@ object RecurrenceCalculator {
                 "DAILY" -> calendar.add(Calendar.DAY_OF_YEAR, 1)
                 "WEEKLY" -> {
                     calendar.add(Calendar.DAY_OF_YEAR, 1)
-                    while ((weekdayKeys[calendar.get(Calendar.DAY_OF_WEEK)] !in selectedDays) && attempts < 14) {
+                    while (((weekdayKeys[calendar.get(Calendar.DAY_OF_WEEK)] ?: "") !in selectedDays) && attempts < 14) {
                         calendar.add(Calendar.DAY_OF_YEAR, 1)
                         attempts++
                     }
