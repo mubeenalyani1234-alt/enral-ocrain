@@ -24,6 +24,17 @@ class SnoozeReceiver : BroadcastReceiver() {
 
         CoroutineScope(Dispatchers.IO).launch {
             try {
+                val preferences = appContext.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
+                val snoozeCountKey = SNOOZE_COUNT_PREFIX + alarmId
+                val usedSnoozes = preferences.getInt(snoozeCountKey, 0)
+                val maximumSnoozes = preferences.getInt(KEY_MAX_SNOOZES, DEFAULT_MAX_SNOOZES)
+                    .coerceIn(MIN_MAX_SNOOZES, MAX_MAX_SNOOZES)
+                if (usedSnoozes >= maximumSnoozes) {
+                    Log.i(TAG, "Snooze limit reached for alarm $alarmId")
+                    appContext.sendBroadcast(Intent(AlarmRingingActivity.ACTION_FINISH).setPackage(appContext.packageName))
+                    return@launch
+                }
+                preferences.edit().putInt(snoozeCountKey, usedSnoozes + 1).apply()
                 runCatching { AlarmHistoryLogger.record(appContext, alarmId, "SNOOZE") }
                     .onFailure { Log.w(TAG, "Could not record snooze history", it) }
 
@@ -64,7 +75,14 @@ class SnoozeReceiver : BroadcastReceiver() {
     companion object {
         const val EXTRA_SNOOZE_MINUTES = "com.enralocrain.extra.SNOOZE_MINUTES"
         private const val SNOOZE_REQUEST_CODE_XOR = 0x5A0
-        private const val DEFAULT_SNOOZE_MINUTES = 10
+        const val PREFERENCES_NAME = "enral_settings"
+        const val KEY_DEFAULT_SNOOZE_MINUTES = "default_snooze_minutes"
+        const val KEY_MAX_SNOOZES = "max_snoozes_per_ring"
+        const val SNOOZE_COUNT_PREFIX = "snooze_count_"
+        const val DEFAULT_SNOOZE_MINUTES = 10
+        const val DEFAULT_MAX_SNOOZES = 3
+        private const val MIN_MAX_SNOOZES = 1
+        private const val MAX_MAX_SNOOZES = 10
         private const val MIN_SNOOZE_MINUTES = 1
         private const val MAX_SNOOZE_MINUTES = 60
         private const val TAG = "EnralSnoozeReceiver"
