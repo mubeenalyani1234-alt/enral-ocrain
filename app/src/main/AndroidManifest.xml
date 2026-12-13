@@ -23,6 +23,16 @@
             android:exported="false" />
 
         <receiver
+            android:name=".alarm.SnoozeReceiver"
+            android:enabled="true"
+            android:exported="false" />
+
+        <receiver
+            android:name=".alarm.DismissReceiver"
+            android:enabled="true"
+            android:exported="false" />
+
+        <receiver
             android:name=".alarm.BootCompletedReceiver"
             android:enabled="true"
             android:exported="true">
