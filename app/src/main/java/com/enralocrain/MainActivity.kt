@@ -495,6 +495,7 @@ private fun AlarmHome() {
                             withContext(Dispatchers.IO) { dao.setEnabled(alarm.id, enabled) }
                             if (enabled) scheduler.schedule(alarm.copy(enabled = true))
                             else scheduler.cancel(alarm.id)
+                            UpcomingAlarmWidgetProvider.refresh(context)
                         }
                     },
                     onEdit = {
@@ -506,6 +507,7 @@ private fun AlarmHome() {
                         scope.launch {
                             scheduler.cancel(alarm.id)
                             withContext(Dispatchers.IO) { dao.delete(alarm.id) }
+                            UpcomingAlarmWidgetProvider.refresh(context)
                         }
                     }
                 )
