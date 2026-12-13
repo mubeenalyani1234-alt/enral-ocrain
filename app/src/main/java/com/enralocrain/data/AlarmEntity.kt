@@ -1,5 +1,6 @@
 package com.enralocrain.data
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.PrimaryKey
 
@@ -13,5 +14,5 @@ data class AlarmEntity(
     val repeatType: String = "NONE",
     val repeatDays: String = "",
     val ringtoneUri: String? = null,
-    val vibrationEnabled: Boolean = true
+    @ColumnInfo(defaultValue = "1") val vibrationEnabled: Boolean = true
 )
