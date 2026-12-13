@@ -8,6 +8,7 @@ import android.content.Intent
 import android.os.Build
 import com.enralocrain.data.AlarmHistoryLogger
 import com.enralocrain.data.AlarmDatabase
+import com.enralocrain.widget.UpcomingAlarmWidgetProvider
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -45,6 +46,7 @@ class SnoozeReceiver : BroadcastReceiver() {
                 manager.cancel(alarmId.toInt())
                 appContext.sendBroadcast(Intent(AlarmRingingActivity.ACTION_FINISH).setPackage(appContext.packageName))
             } finally {
+                runCatching { UpcomingAlarmWidgetProvider.refresh(appContext) }
                 pendingResult.finish()
             }
         }
