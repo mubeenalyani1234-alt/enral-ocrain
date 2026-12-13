@@ -22,9 +22,9 @@ class AlarmReceiver : BroadcastReceiver() {
 
         CoroutineScope(Dispatchers.IO).launch {
             try {
+                val dao = AlarmDatabase.getInstance(appContext).alarmDao()
+                val alarm = if (alarmId >= 0L) dao.getById(alarmId) else null
                 if (alarmId >= 0L && !isSnooze) {
-                    val dao = AlarmDatabase.getInstance(appContext).alarmDao()
-                    val alarm = dao.getById(alarmId)
                     if (alarm != null && alarm.enabled) {
                         val next = RecurrenceCalculator.nextOccurrence(alarm)
                         if (next != null) {
@@ -36,14 +36,14 @@ class AlarmReceiver : BroadcastReceiver() {
                         }
                     }
                 }
-                showAlarmNotification(appContext, alarmId)
+                showAlarmNotification(appContext, alarmId, alarm?.ringtoneUri, alarm?.vibrationEnabled ?: true)
             } finally {
                 pendingResult.finish()
             }
         }
     }
 
-    private fun showAlarmNotification(context: Context, alarmId: Long) {
+    private fun showAlarmNotification(context: Context, alarmId: Long, ringtoneUri: String?, vibrationEnabled: Boolean) {
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         val channelId = "enral_alarm_alerts"
 
@@ -62,6 +62,8 @@ class AlarmReceiver : BroadcastReceiver() {
             alarmId.toInt() xor 0xA17,
             Intent(context, AlarmRingingActivity::class.java)
                 .putExtra(EXTRA_ALARM_ID, alarmId)
+                .putExtra(AlarmRingingActivity.EXTRA_RINGTONE_URI, ringtoneUri)
+                .putExtra(AlarmRingingActivity.EXTRA_VIBRATION_ENABLED, vibrationEnabled)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
             PendingIntent.FLAG_UPDATE_CURRENT or
                 (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PendingIntent.FLAG_IMMUTABLE else 0)
