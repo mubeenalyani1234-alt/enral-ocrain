@@ -9,6 +9,7 @@ import android.content.Intent
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import com.enralocrain.data.AlarmDatabase
+import com.enralocrain.data.AlarmHistoryLogger
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -24,6 +25,7 @@ class AlarmReceiver : BroadcastReceiver() {
             try {
                 val dao = AlarmDatabase.getInstance(appContext).alarmDao()
                 val alarm = if (alarmId >= 0L) dao.getById(alarmId) else null
+                if (alarmId >= 0L) AlarmHistoryLogger.record(appContext, alarmId, "RING")
                 if (alarmId >= 0L && !isSnooze) {
                     if (alarm != null && alarm.enabled) {
                         val next = RecurrenceCalculator.nextOccurrence(alarm)
