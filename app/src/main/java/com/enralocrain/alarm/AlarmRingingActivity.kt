@@ -92,16 +92,33 @@ class AlarmRingingActivity : Activity() {
             setPadding(0, 24, 0, 40)
         }, matchWidth())
 
-        layout.addView(TextView(this).apply {
-            text = "Snooze duration"
-            textSize = 16f
-            gravity = Gravity.CENTER
-            setPadding(0, 0, 0, 8)
-        }, matchWidth())
-        listOf(5, 10, 15, 20, 30).forEach { minutes ->
-            layout.addView(Button(this).apply {
-                text = "Snooze $minutes minutes"
-                setOnClickListener { requestSnooze(minutes) }
+        val snoozePreferences = getSharedPreferences(SnoozeReceiver.PREFERENCES_NAME, MODE_PRIVATE)
+        val defaultSnoozeMinutes = snoozePreferences.getInt(
+            SnoozeReceiver.KEY_DEFAULT_SNOOZE_MINUTES, SnoozeReceiver.DEFAULT_SNOOZE_MINUTES
+        ).coerceIn(1, 60)
+        val maximumSnoozes = snoozePreferences.getInt(
+            SnoozeReceiver.KEY_MAX_SNOOZES, SnoozeReceiver.DEFAULT_MAX_SNOOZES
+        ).coerceIn(1, 10)
+        val usedSnoozes = snoozePreferences.getInt(SnoozeReceiver.SNOOZE_COUNT_PREFIX + alarmId, 0)
+        if (usedSnoozes < maximumSnoozes) {
+            layout.addView(TextView(this).apply {
+                text = "Snooze duration • $usedSnoozes of $maximumSnoozes used"
+                textSize = 16f
+                gravity = Gravity.CENTER
+                setPadding(0, 0, 0, 8)
+            }, matchWidth())
+            (listOf(defaultSnoozeMinutes) + listOf(5, 10, 15, 20, 30)).distinct().forEach { minutes ->
+                layout.addView(Button(this).apply {
+                    text = if (minutes == defaultSnoozeMinutes) "Snooze $minutes minutes • Default" else "Snooze $minutes minutes"
+                    setOnClickListener { requestSnooze(minutes) }
+                }, matchWidth())
+            }
+        } else {
+            layout.addView(TextView(this).apply {
+                text = "Snooze limit reached ($maximumSnoozes). Please dismiss this alarm."
+                textSize = 15f
+                gravity = Gravity.CENTER
+                setPadding(0, 8, 0, 20)
             }, matchWidth())
         }
         layout.addView(Button(this).apply {
