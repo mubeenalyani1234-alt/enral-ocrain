@@ -65,6 +65,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.enralocrain.ai.AiAssistantActivity
 import com.enralocrain.alarm.AlarmScheduler
+import com.enralocrain.alarm.RecurrenceCalculator
 import com.enralocrain.data.AlarmDatabase
 import com.enralocrain.data.AlarmEntity
 import com.enralocrain.data.AlarmBackup
@@ -275,7 +276,29 @@ private fun AlarmHome() {
             notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
         withContext(Dispatchers.IO) {
-            dao.getEnabled().forEach(scheduler::schedule)
+            val now = System.currentTimeMillis()
+            dao.getEnabled().forEach { alarm ->
+                runCatching {
+                    when {
+                        alarm.triggerAtMillis > now -> scheduler.schedule(alarm)
+                        alarm.repeatType != "NONE" -> {
+                            val next = RecurrenceCalculator.nextOccurrence(alarm, now)
+                            if (next != null) {
+                                val updated = alarm.copy(triggerAtMillis = next)
+                                dao.upsert(updated)
+                                scheduler.schedule(updated)
+                            } else {
+                                dao.setEnabled(alarm.id, false)
+                                scheduler.cancel(alarm.id)
+                            }
+                        }
+                        else -> {
+                            dao.setEnabled(alarm.id, false)
+                            scheduler.cancel(alarm.id)
+                        }
+                    }
+                }
+            }
         }
         // Keep the home-screen widget synchronized with the latest alarm data.
         UpcomingAlarmWidgetProvider.refresh(context)
