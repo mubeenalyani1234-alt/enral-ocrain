@@ -324,16 +324,43 @@ private fun AlarmHome() {
     val filteredAlarms = if (searchTerm.isBlank()) categoryFilteredAlarms else categoryFilteredAlarms.filter {
         it.label.contains(searchTerm, ignoreCase = true) ||
             it.category.contains(searchTerm, ignoreCase = true) ||
-            it.repeatType.contains(searchTerm, ignoreCase = true)
+            it.repeatType.contains(searchTerm, ignoreCase = true) ||
+            it.repeatDays.contains(searchTerm, ignoreCase = true)
     }
     val sortedAlarms = when (alarmSort) {
         "Latest" -> filteredAlarms.sortedByDescending { it.triggerAtMillis }
         "Name A–Z" -> filteredAlarms.sortedBy { it.label.lowercase(Locale.getDefault()) }
+        "Category" -> filteredAlarms.sortedWith(compareBy<AlarmEntity> { it.category.lowercase(Locale.getDefault()) }.thenBy { it.triggerAtMillis })
+        "Oldest" -> filteredAlarms.sortedBy { it.id }
         else -> filteredAlarms.sortedBy { it.triggerAtMillis }
     }
     val nextAlarm = alarms.filter {
         it.enabled && it.triggerAtMillis > System.currentTimeMillis()
     }.minByOrNull { it.triggerAtMillis }
+
+    fun duplicateAlarm(alarm: AlarmEntity) {
+        scope.launch {
+            val nextTime = maxOf(alarm.triggerAtMillis, System.currentTimeMillis() + 5 * 60_000L) + 5 * 60_000L
+            val copy = alarm.copy(id = 0L, label = (alarm.label.ifBlank { "Alarm" } + " (Copy)").take(60), triggerAtMillis = nextTime)
+            val newId = withContext(Dispatchers.IO) { dao.upsert(copy) }
+            scheduler.schedule(copy.copy(id = newId))
+            UpcomingAlarmWidgetProvider.refresh(context)
+            Toast.makeText(context, "Alarm duplicated", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    fun setAllAlarmsEnabled(enabled: Boolean) {
+        scope.launch {
+            withContext(Dispatchers.IO) {
+                alarms.forEach { alarm ->
+                    dao.setEnabled(alarm.id, enabled)
+                    if (enabled) scheduler.schedule(alarm.copy(enabled = true)) else scheduler.cancel(alarm.id)
+                }
+            }
+            UpcomingAlarmWidgetProvider.refresh(context)
+            Toast.makeText(context, if (enabled) "All alarms enabled" else "All alarms paused", Toast.LENGTH_SHORT).show()
+        }
+    }
 
     fun saveAlarm(label: String, triggerAt: Long, repeatType: String, ringtoneUri: String?, vibrationEnabled: Boolean, repeatDays: String = "", existingId: Long = 0L, category: String = "Personal") {
         scope.launch {
@@ -461,6 +488,17 @@ private fun AlarmHome() {
                     QuickSetButton("In 10 min", Modifier.weight(1f)) {
                         saveAlarm("Quick alarm", System.currentTimeMillis() + 10 * 60_000L, "NONE", null, defaultVibration)
                     }
+                    QuickSetButton("In 15 min", Modifier.weight(1f)) {
+                        saveAlarm("Quick alarm", System.currentTimeMillis() + 15 * 60_000L, "NONE", null, defaultVibration)
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(9.dp), modifier = Modifier.fillMaxWidth()) {
+                    QuickSetButton("In 30 min", Modifier.weight(1f)) {
+                        saveAlarm("Quick alarm", System.currentTimeMillis() + 30 * 60_000L, "NONE", null, defaultVibration)
+                    }
+                    QuickSetButton("In 1 hour", Modifier.weight(1f)) {
+                        saveAlarm("Quick alarm", System.currentTimeMillis() + 60 * 60_000L, "NONE", null, defaultVibration)
+                    }
                     QuickSetButton("Tomorrow 7 AM", Modifier.weight(1.35f)) {
                         val tomorrow = Calendar.getInstance().apply {
                             add(Calendar.DAY_OF_YEAR, 1)
@@ -482,6 +520,10 @@ private fun AlarmHome() {
                 }
                 TextButton(onClick = { selectedFilter = "All" }) { Text("Reset filter", color = Accent) }
             }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                OutlinedButton(onClick = { setAllAlarmsEnabled(true) }, modifier = Modifier.weight(1f)) { Text("Enable all", fontSize = 11.sp) }
+                OutlinedButton(onClick = { setAllAlarmsEnabled(false) }, modifier = Modifier.weight(1f)) { Text("Pause all", fontSize = 11.sp) }
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf("All", "Active", "Paused").forEach { filter ->
                     FilterChip(
@@ -502,7 +544,7 @@ private fun AlarmHome() {
             )
             Text("SORT BY", color = Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf("Soonest", "Latest", "Name A–Z").forEach { option ->
+                listOf("Soonest", "Latest", "Name A–Z", "Category", "Oldest").forEach { option ->
                     FilterChip(selected = alarmSort == option, onClick = { alarmSort = option }, label = { Text(option, fontSize = 11.sp) })
                 }
             }
@@ -546,6 +588,7 @@ private fun AlarmHome() {
                             UpcomingAlarmWidgetProvider.refresh(context)
                         }
                     },
+                    onDuplicate = { duplicateAlarm(alarm) },
                     onEdit = {
                         editingAlarm = alarm
                         pendingRingtoneUri = alarm.ringtoneUri
@@ -808,7 +851,7 @@ private fun QuickSetButton(label: String, modifier: Modifier = Modifier, onClick
 }
 
 @Composable
-private fun AlarmCard(alarm: AlarmEntity, onToggle: (Boolean) -> Unit, onEdit: () -> Unit, onDelete: () -> Unit) {
+private fun AlarmCard(alarm: AlarmEntity, onToggle: (Boolean) -> Unit, onDuplicate: () -> Unit, onEdit: () -> Unit, onDelete: () -> Unit) {
     val dateText = remember(alarm.triggerAtMillis) {
         SimpleDateFormat("EEE, d MMM yyyy", Locale.getDefault()).format(Date(alarm.triggerAtMillis))
     }
@@ -855,6 +898,7 @@ private fun AlarmCard(alarm: AlarmEntity, onToggle: (Boolean) -> Unit, onEdit: (
                     )
                 }
                 Spacer(Modifier.weight(1f))
+                TextButton(onClick = onDuplicate) { Text("Copy", color = Accent) }
                 TextButton(onClick = onEdit) { Text("Edit", color = Accent) }
                 TextButton(onClick = onDelete) { Text("Delete", color = Color(0xFFCF5260)) }
             }
