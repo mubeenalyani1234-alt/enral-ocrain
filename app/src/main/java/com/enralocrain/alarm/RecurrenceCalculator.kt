@@ -4,16 +4,18 @@ import com.enralocrain.data.AlarmEntity
 import java.util.Calendar
 
 /**
- * Calculates the next occurrence for v1 repeat patterns.
- * Monthly/yearly dates are clamped to the last valid day of the month.
+ * Calculates the next occurrence while preserving the originally selected
+ * day/month. Normalize before month changes so Jan 31 does not roll into March.
  */
 object RecurrenceCalculator {
     fun nextOccurrence(alarm: AlarmEntity, nowMillis: Long = System.currentTimeMillis()): Long? {
         if (!alarm.enabled || alarm.repeatType == "NONE") return null
 
         val calendar = Calendar.getInstance().apply { timeInMillis = alarm.triggerAtMillis }
-        val originalDay = calendar.get(Calendar.DAY_OF_MONTH)
-        val originalMonth = calendar.get(Calendar.MONTH)
+        val anchorDay = alarm.recurrenceDayOfMonth.takeIf { it in 1..31 }
+            ?: calendar.get(Calendar.DAY_OF_MONTH)
+        val anchorMonth = alarm.recurrenceMonth.takeIf { it in 0..11 }
+            ?: calendar.get(Calendar.MONTH)
         var attempts = 0
 
         do {
@@ -21,13 +23,15 @@ object RecurrenceCalculator {
                 "DAILY" -> calendar.add(Calendar.DAY_OF_YEAR, 1)
                 "WEEKLY" -> calendar.add(Calendar.WEEK_OF_YEAR, 1)
                 "MONTHLY" -> {
+                    calendar.set(Calendar.DAY_OF_MONTH, 1)
                     calendar.add(Calendar.MONTH, 1)
-                    calendar.set(Calendar.DAY_OF_MONTH, minOf(originalDay, calendar.getActualMaximum(Calendar.DAY_OF_MONTH)))
+                    calendar.set(Calendar.DAY_OF_MONTH, minOf(anchorDay, calendar.getActualMaximum(Calendar.DAY_OF_MONTH)))
                 }
                 "YEARLY" -> {
+                    calendar.set(Calendar.DAY_OF_MONTH, 1)
                     calendar.add(Calendar.YEAR, 1)
-                    calendar.set(Calendar.MONTH, originalMonth)
-                    calendar.set(Calendar.DAY_OF_MONTH, minOf(originalDay, calendar.getActualMaximum(Calendar.DAY_OF_MONTH)))
+                    calendar.set(Calendar.MONTH, anchorMonth)
+                    calendar.set(Calendar.DAY_OF_MONTH, minOf(anchorDay, calendar.getActualMaximum(Calendar.DAY_OF_MONTH)))
                 }
                 else -> return null
             }
