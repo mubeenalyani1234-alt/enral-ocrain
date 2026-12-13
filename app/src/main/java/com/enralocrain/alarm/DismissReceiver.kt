@@ -10,6 +10,7 @@ class DismissReceiver : BroadcastReceiver() {
         if (alarmId >= 0L) {
             val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
             manager.cancel(alarmId.toInt())
+            context.sendBroadcast(Intent(AlarmRingingActivity.ACTION_FINISH).setPackage(context.packageName))
         }
     }
 }
