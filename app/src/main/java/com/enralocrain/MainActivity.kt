@@ -257,7 +257,7 @@ private fun AlarmHome() {
         it.enabled && it.triggerAtMillis > System.currentTimeMillis()
     }.minByOrNull { it.triggerAtMillis }
 
-    fun saveAlarm(label: String, triggerAt: Long, repeatType: String, ringtoneUri: String?, vibrationEnabled: Boolean, existingId: Long = 0L) {
+    fun saveAlarm(label: String, triggerAt: Long, repeatType: String, ringtoneUri: String?, vibrationEnabled: Boolean, repeatDays: String = "", existingId: Long = 0L) {
         scope.launch {
             val anchorCalendar = Calendar.getInstance().apply { timeInMillis = triggerAt }
             val anchorDay = anchorCalendar.get(Calendar.DAY_OF_MONTH)
@@ -270,6 +270,7 @@ private fun AlarmHome() {
                         triggerAtMillis = triggerAt,
                         enabled = true,
                         repeatType = repeatType,
+                        repeatDays = repeatDays,
                         ringtoneUri = ringtoneUri,
                         vibrationEnabled = vibrationEnabled,
                         recurrenceDayOfMonth = anchorDay,
@@ -284,6 +285,7 @@ private fun AlarmHome() {
                     triggerAtMillis = triggerAt,
                     enabled = true,
                     repeatType = repeatType,
+                    repeatDays = repeatDays,
                     ringtoneUri = ringtoneUri,
                     vibrationEnabled = vibrationEnabled,
                     recurrenceDayOfMonth = anchorDay,
@@ -451,10 +453,10 @@ private fun AlarmHome() {
             defaultVibration = defaultVibration,
             ringtoneUri = pendingRingtoneUri,
             onDismiss = { showCreateDialog = false; editingAlarm = null },
-            onSave = { label, triggerAt, repeatType, ringtoneUri, vibrationEnabled ->
+            onSave = { label, triggerAt, repeatType, repeatDays, ringtoneUri, vibrationEnabled ->
                 val oldId = editingAlarm?.id ?: 0L
                 if (oldId != 0L) scheduler.cancel(oldId)
-                saveAlarm(label, triggerAt, repeatType, ringtoneUri, vibrationEnabled, oldId)
+                saveAlarm(label, triggerAt, repeatType, ringtoneUri, vibrationEnabled, repeatDays, oldId)
                 showCreateDialog = false
                 editingAlarm = null
             },
@@ -606,7 +608,7 @@ private fun CreateAlarmDialog(
     defaultVibration: Boolean,
     ringtoneUri: String?,
     onDismiss: () -> Unit,
-    onSave: (String, Long, String, String?, Boolean) -> Unit,
+    onSave: (String, Long, String, String, String?, Boolean) -> Unit,
     onPickRingtone: () -> Unit
 ) {
     val context = LocalContext.current
@@ -614,8 +616,15 @@ private fun CreateAlarmDialog(
     var repeatType by remember(initialAlarm?.id) { mutableStateOf(initialAlarm?.repeatType ?: "NONE") }
     var vibrationEnabled by remember(initialAlarm?.id) { mutableStateOf(initialAlarm?.vibrationEnabled ?: defaultVibration) }
     val repeatOptions = listOf("NONE", "DAILY", "WEEKLY", "MONTHLY", "YEARLY")
-    var selectedAt by remember {
+    var selectedAt by remember(initialAlarm?.id) {
         mutableStateOf(initialAlarm?.triggerAtMillis ?: Calendar.getInstance().apply { add(Calendar.MINUTE, 2) }.timeInMillis)
+    }
+    val weekdayOptions = listOf("MON" to "M", "TUE" to "T", "WED" to "W", "THU" to "T", "FRI" to "F", "SAT" to "S", "SUN" to "S")
+    val initialWeekday = Calendar.getInstance().apply { timeInMillis = selectedAt }.get(Calendar.DAY_OF_WEEK)
+    val weekdayKeys = mapOf(Calendar.MONDAY to "MON", Calendar.TUESDAY to "TUE", Calendar.WEDNESDAY to "WED", Calendar.THURSDAY to "THU", Calendar.FRIDAY to "FRI", Calendar.SATURDAY to "SAT", Calendar.SUNDAY to "SUN")
+    var selectedDays by remember(initialAlarm?.id) {
+        mutableStateOf(initialAlarm?.repeatDays?.split(",")?.filter { it in weekdayOptions.map { option -> option.first } }?.toSet()
+            ?.takeIf { it.isNotEmpty() } ?: setOf(weekdayKeys[initialWeekday] ?: "MON"))
     }
     var error by remember { mutableStateOf<String?>(null) }
 
@@ -718,6 +727,23 @@ private fun CreateAlarmDialog(
                         }
                     }
                 }
+                if (repeatType == "WEEKLY") {
+                    Text("REPEAT ON", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
+                        weekdayOptions.forEach { (key, shortLabel) ->
+                            FilterChip(
+                                selected = key in selectedDays,
+                                onClick = { selectedDays = if (key in selectedDays) selectedDays - key else selectedDays + key },
+                                label = { Text(shortLabel, fontSize = 11.sp) }
+                            )
+                        }
+                    }
+                    Text(
+                        if (selectedDays.isEmpty()) "Select at least one day." else "Repeats: " + weekdayOptions.filter { it.first in selectedDays }.joinToString(", ") { it.first.lowercase().replaceFirstChar { c -> c.uppercase() } },
+                        color = if (selectedDays.isEmpty()) MaterialTheme.colorScheme.error else Muted,
+                        fontSize = 11.sp
+                    )
+                }
                 if (error != null) Text(error!!, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
             }
         },
@@ -725,7 +751,8 @@ private fun CreateAlarmDialog(
             Button(
                 onClick = {
                     if (selectedAt <= System.currentTimeMillis()) error = "Please choose a future date and time."
-                    else onSave(label.trim(), selectedAt, repeatType, ringtoneUri, vibrationEnabled)
+                    else if (repeatType == "WEEKLY" && selectedDays.isEmpty()) error = "Select at least one weekday."
+                    else onSave(label.trim(), selectedAt, repeatType, selectedDays.sorted().joinToString(","), ringtoneUri, vibrationEnabled)
                 },
                 shape = RoundedCornerShape(12.dp)
             ) { Text(if (initialAlarm == null) "Save alarm" else "Update alarm") }
