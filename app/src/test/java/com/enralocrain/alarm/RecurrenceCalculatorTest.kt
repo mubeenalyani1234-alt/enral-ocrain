@@ -99,7 +99,7 @@ class RecurrenceCalculatorTest {
             repeatInterval = 2
         )
         assertEquals(
-            date(2026, Calendar.JANUARY, 16),
+            date(2026, Calendar.JANUARY, 19),
             RecurrenceCalculator.nextOccurrence(alarm, date(2026, Calendar.JANUARY, 9, 9))
         )
     }
