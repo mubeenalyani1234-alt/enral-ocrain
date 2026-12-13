@@ -36,7 +36,7 @@ class AlarmRingingActivity : Activity() {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return
             val activeRingtone = ringtone ?: return
             volumeStep = (volumeStep + 1).coerceAtMost(VOLUME_RAMP_STEPS)
-            activeRingtone.setVolume(INITIAL_VOLUME + (1f - INITIAL_VOLUME) * volumeStep / VOLUME_RAMP_STEPS)
+            activeRingtone.setVolume(initialVolume + (1f - initialVolume) * volumeStep / VOLUME_RAMP_STEPS)
             if (volumeStep < VOLUME_RAMP_STEPS && activeRingtone.isPlaying) {
                 volumeHandler.postDelayed(this, rampIntervalMs)
             }
