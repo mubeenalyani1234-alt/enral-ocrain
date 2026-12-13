@@ -9,11 +9,41 @@ import android.content.Intent
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import com.enralocrain.MainActivity
-import com.enralocrain.R
+import com.enralocrain.data.AlarmDatabase
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 
 class AlarmReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val alarmId = intent.getLongExtra(EXTRA_ALARM_ID, -1L)
+        val pendingResult = goAsync()
+        val appContext = context.applicationContext
+
+        CoroutineScope(Dispatchers.IO).launch {
+            try {
+                if (alarmId >= 0L) {
+                    val dao = AlarmDatabase.getInstance(appContext).alarmDao()
+                    val alarm = dao.getById(alarmId)
+                    if (alarm != null && alarm.enabled) {
+                        val next = RecurrenceCalculator.nextOccurrence(alarm)
+                        if (next != null) {
+                            val updated = alarm.copy(triggerAtMillis = next)
+                            dao.upsert(updated)
+                            AlarmScheduler(appContext).schedule(updated)
+                        } else if (alarm.repeatType == "NONE") {
+                            dao.setEnabled(alarm.id, false)
+                        }
+                    }
+                }
+                showAlarmNotification(appContext, alarmId)
+            } finally {
+                pendingResult.finish()
+            }
+        }
+    }
+
+    private fun showAlarmNotification(context: Context, alarmId: Long) {
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         val channelId = "enral_alarm_alerts"
 
