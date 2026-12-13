@@ -67,6 +67,7 @@ import androidx.compose.ui.unit.sp
 import com.enralocrain.ai.AiAssistantActivity
 import com.enralocrain.alarm.AlarmScheduler
 import com.enralocrain.alarm.RecurrenceCalculator
+import com.enralocrain.alarm.SnoozeReceiver
 import com.enralocrain.data.AlarmDatabase
 import com.enralocrain.data.AlarmEntity
 import com.enralocrain.data.AlarmBackup
@@ -146,6 +147,8 @@ private fun AlarmHome() {
     var defaultVibration by remember { mutableStateOf(context.getSharedPreferences("enral_settings", 0).getBoolean("default_vibration", true)) }
     var alarmStartVolume by remember { mutableStateOf(context.getSharedPreferences("enral_settings", 0).getInt("alarm_start_volume_percent", 15).coerceIn(5, 50).toFloat()) }
     var alarmRampDuration by remember { mutableStateOf(context.getSharedPreferences("enral_settings", 0).getInt("alarm_volume_ramp_seconds", 12).coerceIn(5, 60).toFloat()) }
+    var defaultSnoozeMinutes by remember { mutableStateOf(context.getSharedPreferences("enral_settings", 0).getInt(SnoozeReceiver.KEY_DEFAULT_SNOOZE_MINUTES, SnoozeReceiver.DEFAULT_SNOOZE_MINUTES).coerceIn(5, 30).toFloat()) }
+    var maximumSnoozes by remember { mutableStateOf(context.getSharedPreferences("enral_settings", 0).getInt(SnoozeReceiver.KEY_MAX_SNOOZES, SnoozeReceiver.DEFAULT_MAX_SNOOZES).coerceIn(1, 10).toFloat()) }
     var selectedFilter by remember { mutableStateOf("All") }
     var selectedCategory by remember { mutableStateOf("All") }
     var alarmSearch by remember { mutableStateOf("") }
@@ -687,6 +690,21 @@ private fun AlarmHome() {
                         context.getSharedPreferences("enral_settings", 0).edit().putInt("alarm_volume_ramp_seconds", it.toInt()).apply()
                     }, valueRange = 5f..60f, steps = 10)
                     Text("Applies to alarms started after saving these settings.", color = Muted, fontSize = 11.sp)
+                    androidx.compose.material3.HorizontalDivider()
+                    Text("SMART SNOOZE MANAGER", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Text("Default snooze: ${defaultSnoozeMinutes.toInt()} minutes", color = Ink, fontSize = 13.sp)
+                    Slider(value = defaultSnoozeMinutes, onValueChange = {
+                        defaultSnoozeMinutes = it
+                        context.getSharedPreferences("enral_settings", 0).edit()
+                            .putInt(SnoozeReceiver.KEY_DEFAULT_SNOOZE_MINUTES, it.toInt()).apply()
+                    }, valueRange = 5f..30f, steps = 4)
+                    Text("Maximum snoozes per ringing: ${maximumSnoozes.toInt()}", color = Ink, fontSize = 13.sp)
+                    Slider(value = maximumSnoozes, onValueChange = {
+                        maximumSnoozes = it
+                        context.getSharedPreferences("enral_settings", 0).edit()
+                            .putInt(SnoozeReceiver.KEY_MAX_SNOOZES, it.toInt()).apply()
+                    }, valueRange = 1f..10f, steps = 8)
+                    Text("The limit resets when the next scheduled alarm occurrence rings.", color = Muted, fontSize = 11.sp)
                     androidx.compose.material3.HorizontalDivider()
                     Text("BACKUP & RESTORE", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                     Button(onClick = { exportBackupLauncher.launch("enral-ocrain-backup.json") }, modifier = Modifier.fillMaxWidth()) {
