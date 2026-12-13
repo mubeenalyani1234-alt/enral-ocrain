@@ -14,5 +14,7 @@ data class AlarmEntity(
     val repeatType: String = "NONE",
     val repeatDays: String = "",
     val ringtoneUri: String? = null,
-    @ColumnInfo(defaultValue = "1") val vibrationEnabled: Boolean = true
+    @ColumnInfo(defaultValue = "1") val vibrationEnabled: Boolean = true,
+    @ColumnInfo(defaultValue = "0") val recurrenceDayOfMonth: Int = 0,
+    @ColumnInfo(defaultValue = "-1") val recurrenceMonth: Int = -1
 )
