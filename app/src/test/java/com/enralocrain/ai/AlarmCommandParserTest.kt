@@ -50,6 +50,26 @@ class AlarmCommandParserTest {
     }
 
     @Test
+    fun understandsAlarmListCommand() {
+        assertEquals(AssistantAction.LIST, AlarmAssistantEngine.understand("mere alarms dikhao")?.action)
+    }
+
+    @Test
+    fun understandsDeleteAndTargetName() {
+        val plan = AlarmAssistantEngine.understand("Study alarm delete kar do")
+        assertEquals(AssistantAction.DELETE, plan?.action)
+        assertEquals("study", plan?.targetQuery)
+    }
+
+    @Test
+    fun understandsEditCommand() {
+        val plan = AlarmAssistantEngine.understand("Study alarm 8 baje kar do", timestamp(2026, Calendar.DECEMBER, 13, 9))
+        assertEquals(AssistantAction.EDIT, plan?.action)
+        assertEquals("study", plan?.targetQuery)
+        assertNotNull(plan?.alarm)
+    }
+
+    @Test
     fun rejectsBlankAndUnrecognizedCommands() {
         assertNull(AlarmCommandParser.parse("  "))
         assertNull(AlarmCommandParser.parse("make it happen"))
