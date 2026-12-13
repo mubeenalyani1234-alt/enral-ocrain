@@ -176,8 +176,16 @@ class AiAssistantActivity : ComponentActivity() {
                                                                 }
                                                                 AssistantAction.RESUME -> {
                                                                     val old = target!!
-                                                                    dao.setEnabled(old.id, true)
-                                                                    scheduler.schedule(old.copy(enabled = true))
+                                                                    val resumed = old.copy(enabled = true)
+                                                                    val nextTime = if (resumed.triggerAtMillis > System.currentTimeMillis()) {
+                                                                        resumed.triggerAtMillis
+                                                                    } else {
+                                                                        com.enralocrain.alarm.RecurrenceCalculator.nextOccurrence(resumed)
+                                                                            ?: throw IllegalStateException("Ye one-time alarm guzar chuka hai. Isay edit karke naya waqt dein.")
+                                                                    }
+                                                                    val updated = resumed.copy(triggerAtMillis = nextTime)
+                                                                    dao.upsert(updated)
+                                                                    scheduler.schedule(updated)
                                                                 }
                                                                 AssistantAction.LIST -> Unit
                                                             }
@@ -224,7 +232,7 @@ class AiAssistantActivity : ComponentActivity() {
         if (terms.isEmpty()) return if (alarms.size == 1) alarms else emptyList()
         return alarms.filter { alarm ->
             val haystack = "${alarm.label} ${alarm.category}".lowercase(Locale.ROOT)
-            terms.any { term -> haystack.contains(term) }
+            terms.all { term -> haystack.contains(term) }
         }
     }
 
