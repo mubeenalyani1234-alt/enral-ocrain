@@ -23,6 +23,7 @@ object AlarmBackup {
                 put("recurrenceDayOfMonth", alarm.recurrenceDayOfMonth)
                 put("recurrenceMonth", alarm.recurrenceMonth)
                 put("category", alarm.category)
+                put("repeatInterval", alarm.repeatInterval)
             })
         }
         return JSONObject().apply {
@@ -60,7 +61,8 @@ object AlarmBackup {
                 vibrationEnabled = item.optBoolean("vibrationEnabled", true),
                 recurrenceDayOfMonth = item.optInt("recurrenceDayOfMonth", 0),
                 recurrenceMonth = item.optInt("recurrenceMonth", -1),
-                category = item.optString("category", "Personal").trim().take(24).ifBlank { "Personal" }
+                category = item.optString("category", "Personal").trim().take(24).ifBlank { "Personal" },
+                repeatInterval = item.optInt("repeatInterval", 1).coerceIn(1, 365)
             )
         }
         return restored
