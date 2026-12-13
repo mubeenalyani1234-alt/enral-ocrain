@@ -6,8 +6,8 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import android.util.Log
 import com.enralocrain.data.AlarmHistoryLogger
-import com.enralocrain.data.AlarmDatabase
 import com.enralocrain.widget.UpcomingAlarmWidgetProvider
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -17,13 +17,16 @@ class SnoozeReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val alarmId = intent.getLongExtra(AlarmReceiver.EXTRA_ALARM_ID, -1L)
         if (alarmId < 0L) return
+        val requestedMinutes = intent.getIntExtra(EXTRA_SNOOZE_MINUTES, DEFAULT_SNOOZE_MINUTES)
+        val snoozeMinutes = requestedMinutes.coerceIn(MIN_SNOOZE_MINUTES, MAX_SNOOZE_MINUTES)
         val pendingResult = goAsync()
         val appContext = context.applicationContext
+
         CoroutineScope(Dispatchers.IO).launch {
             try {
-                val requestedMinutes = intent.getIntExtra(EXTRA_SNOOZE_MINUTES, DEFAULT_SNOOZE_MINUTES)
-                val snoozeMinutes = requestedMinutes.coerceIn(MIN_SNOOZE_MINUTES, MAX_SNOOZE_MINUTES)
-                AlarmHistoryLogger.record(appContext, alarmId, "SNOOZE")
+                runCatching { AlarmHistoryLogger.record(appContext, alarmId, "SNOOZE") }
+                    .onFailure { Log.w(TAG, "Could not record snooze history", it) }
+
                 val alarmManager = appContext.getSystemService(Context.ALARM_SERVICE) as AlarmManager
                 val snoozeIntent = Intent(appContext, AlarmReceiver::class.java)
                     .putExtra(AlarmReceiver.EXTRA_ALARM_ID, alarmId)
@@ -45,8 +48,11 @@ class SnoozeReceiver : BroadcastReceiver() {
                 val manager = appContext.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
                 manager.cancel(alarmId.toInt())
                 appContext.sendBroadcast(Intent(AlarmRingingActivity.ACTION_FINISH).setPackage(appContext.packageName))
+            } catch (error: Exception) {
+                Log.e(TAG, "Could not schedule snoozed alarm", error)
             } finally {
                 runCatching { UpcomingAlarmWidgetProvider.refresh(appContext) }
+                    .onFailure { Log.w(TAG, "Could not refresh alarm widget", it) }
                 pendingResult.finish()
             }
         }
@@ -61,5 +67,6 @@ class SnoozeReceiver : BroadcastReceiver() {
         private const val DEFAULT_SNOOZE_MINUTES = 10
         private const val MIN_SNOOZE_MINUTES = 1
         private const val MAX_SNOOZE_MINUTES = 60
+        private const val TAG = "EnralSnoozeReceiver"
     }
 }
