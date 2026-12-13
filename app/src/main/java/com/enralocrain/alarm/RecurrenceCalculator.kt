@@ -4,8 +4,11 @@ import com.enralocrain.data.AlarmEntity
 import java.util.Calendar
 
 /**
- * Calculates the next occurrence while preserving the originally selected
- * day/month and supporting custom weekly weekdays.
+ * Calculates the next repeat occurrence from the original alarm time.
+ *
+ * Calendar arithmetic intentionally preserves the selected local wall-clock
+ * time while allowing month-end dates (for example, the 31st) to clamp to
+ * the last valid day of shorter months.
  */
 object RecurrenceCalculator {
     private val weekdayKeys = mapOf(
@@ -18,44 +21,64 @@ object RecurrenceCalculator {
         Calendar.SUNDAY to "SUN"
     )
 
-    fun nextOccurrence(alarm: AlarmEntity, nowMillis: Long = System.currentTimeMillis()): Long? {
+    fun nextOccurrence(
+        alarm: AlarmEntity,
+        nowMillis: Long = System.currentTimeMillis()
+    ): Long? {
         if (!alarm.enabled || alarm.repeatType == "NONE") return null
 
-        val calendar = Calendar.getInstance().apply { timeInMillis = alarm.triggerAtMillis }
-        val anchorDay = alarm.recurrenceDayOfMonth.takeIf { it in 1..31 }
-            ?: calendar.get(Calendar.DAY_OF_MONTH)
-        val anchorMonth = alarm.recurrenceMonth.takeIf { it in 0..11 }
-            ?: calendar.get(Calendar.MONTH)
-        val selectedDays = alarm.repeatDays.split(",").filter { it in weekdayKeys.values }.toSet()
-            .ifEmpty { setOf(weekdayKeys[calendar.get(Calendar.DAY_OF_WEEK)] ?: "MON") }
-        var attempts = 0
+        val original = Calendar.getInstance().apply {
+            timeInMillis = alarm.triggerAtMillis
+        }
+        val anchorDay = alarm.recurrenceDayOfMonth
+            .takeIf { it in 1..31 }
+            ?: original.get(Calendar.DAY_OF_MONTH)
+        val anchorMonth = alarm.recurrenceMonth
+            .takeIf { it in 0..11 }
+            ?: original.get(Calendar.MONTH)
+        val selectedDays = alarm.repeatDays
+            .split(",")
+            .map { it.trim().uppercase() }
+            .filter { it in weekdayKeys.values }
+            .toSet()
+            .ifEmpty {
+                setOf(weekdayKeys[original.get(Calendar.DAY_OF_WEEK)] ?: "MON")
+            }
 
-        do {
+        val candidate = original.clone() as Calendar
+        repeat(MAX_SEARCH_STEPS) {
             when (alarm.repeatType) {
-                "DAILY" -> calendar.add(Calendar.DAY_OF_YEAR, 1)
+                "DAILY" -> candidate.add(Calendar.DAY_OF_YEAR, 1)
                 "WEEKLY" -> {
-                    calendar.add(Calendar.DAY_OF_YEAR, 1)
-                    while (((weekdayKeys[calendar.get(Calendar.DAY_OF_WEEK)] ?: "") !in selectedDays) && attempts < 14) {
-                        calendar.add(Calendar.DAY_OF_YEAR, 1)
-                        attempts++
+                    candidate.add(Calendar.DAY_OF_YEAR, 1)
+                    while ((weekdayKeys[candidate.get(Calendar.DAY_OF_WEEK)] ?: "") !in selectedDays) {
+                        candidate.add(Calendar.DAY_OF_YEAR, 1)
                     }
                 }
                 "MONTHLY" -> {
-                    calendar.set(Calendar.DAY_OF_MONTH, 1)
-                    calendar.add(Calendar.MONTH, 1)
-                    calendar.set(Calendar.DAY_OF_MONTH, minOf(anchorDay, calendar.getActualMaximum(Calendar.DAY_OF_MONTH)))
+                    candidate.set(Calendar.DAY_OF_MONTH, 1)
+                    candidate.add(Calendar.MONTH, 1)
+                    candidate.set(
+                        Calendar.DAY_OF_MONTH,
+                        minOf(anchorDay, candidate.getActualMaximum(Calendar.DAY_OF_MONTH))
+                    )
                 }
                 "YEARLY" -> {
-                    calendar.set(Calendar.DAY_OF_MONTH, 1)
-                    calendar.add(Calendar.YEAR, 1)
-                    calendar.set(Calendar.MONTH, anchorMonth)
-                    calendar.set(Calendar.DAY_OF_MONTH, minOf(anchorDay, calendar.getActualMaximum(Calendar.DAY_OF_MONTH)))
+                    candidate.set(Calendar.DAY_OF_MONTH, 1)
+                    candidate.add(Calendar.YEAR, 1)
+                    candidate.set(Calendar.MONTH, anchorMonth)
+                    candidate.set(
+                        Calendar.DAY_OF_MONTH,
+                        minOf(anchorDay, candidate.getActualMaximum(Calendar.DAY_OF_MONTH))
+                    )
                 }
                 else -> return null
             }
-            attempts++
-        } while (calendar.timeInMillis <= nowMillis && attempts < 5000)
 
-        return calendar.timeInMillis.takeIf { it > nowMillis }
+            if (candidate.timeInMillis > nowMillis) return candidate.timeInMillis
+        }
+        return null
     }
+
+    private const val MAX_SEARCH_STEPS = 5000
 }
