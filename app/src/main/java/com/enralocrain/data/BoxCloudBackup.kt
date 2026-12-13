@@ -1,0 +1,176 @@
+package com.enralocrain.data
+
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+
+/**
+ * Box storage adapter for ENRAL OCRAIN backups.
+ *
+ * Authentication is deliberately supplied by the caller. Do not persist Box access
+ * tokens in plain text or embed a Box client secret in the APK.
+ */
+object BoxCloudBackup {
+    private const val API = "https://api.box.com/2.0"
+    private const val BACKUP_FOLDER = "ENRAL OCRAIN Backups"
+    private const val BACKUP_FILE = "enral-ocrain-backup.json"
+
+    /** Creates the backup folder/file once, then uploads a new version of that file. */
+    fun upload(accessToken: String, json: String): String {
+        require(accessToken.isNotBlank()) { "Box access token is missing." }
+        validateBackup(json)
+
+        val folderId = findOrCreateBackupFolder(accessToken)
+        val fileId = findBackupFileId(accessToken, folderId)
+        val boundary = "ENRAL_BOX_${System.currentTimeMillis()}"
+        val url = if (fileId == null) "$API/files/content" else "$API/files/$fileId/content"
+        val connection = openConnection(url, accessToken, "POST").apply {
+            doOutput = true
+            setRequestProperty("Content-Type", "multipart/form-data; boundary=$boundary")
+        }
+
+        try {
+            connection.outputStream.use { output ->
+                if (fileId == null) {
+                    writePart(
+                        output, boundary, "attributes", "application/json",
+                        JSONObject().put("name", BACKUP_FILE)
+                            .put("parent", JSONObject().put("id", folderId)).toString().toByteArray()
+                    )
+                }
+                writePart(
+                    output, boundary, "file", "application/json",
+                    json.toByteArray(Charsets.UTF_8), BACKUP_FILE
+                )
+                output.write("--$boundary--\r\n".toByteArray(Charsets.UTF_8))
+            }
+            val response = JSONObject(readResponse(connection))
+            val entries = response.optJSONArray("entries") ?: JSONArray()
+            require(entries.length() > 0) { "Box did not confirm the uploaded backup." }
+            return if (fileId == null) "Box backup created" else "Box backup updated"
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    /** Downloads the current content of the ENRAL backup file from the app folder. */
+    fun downloadLatest(accessToken: String): String {
+        require(accessToken.isNotBlank()) { "Box access token is missing." }
+        val folderId = findBackupFolderId(accessToken)
+            ?: error("No ENRAL OCRAIN backup folder was found in this Box account.")
+        val fileId = findBackupFileId(accessToken, folderId)
+            ?: error("No ENRAL OCRAIN backup was found in this Box account.")
+
+        val connection = openConnection("$API/files/$fileId/content", accessToken, "GET")
+        try {
+            val json = readResponse(connection)
+            validateBackup(json)
+            return json
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    private fun validateBackup(json: String) {
+        val payload = JSONObject(json)
+        require(payload.optString("format") == "enral-ocrain-backup") {
+            "This is not a valid ENRAL OCRAIN backup."
+        }
+        require(payload.optInt("version", -1) >= 1) { "Unsupported ENRAL OCRAIN backup version." }
+        require(payload.optJSONArray("alarms") != null) { "Backup alarm data is missing." }
+    }
+
+    private fun findOrCreateBackupFolder(accessToken: String): String {
+        findBackupFolderId(accessToken)?.let { return it }
+        val connection = openConnection("$API/folders", accessToken, "POST").apply {
+            doOutput = true
+            setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+        }
+        try {
+            val body = JSONObject()
+                .put("name", BACKUP_FOLDER)
+                .put("parent", JSONObject().put("id", "0"))
+            connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+            return JSONObject(readResponse(connection)).getString("id")
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    private fun findBackupFolderId(accessToken: String): String? {
+        val entries = listFolderItems(accessToken, "0")
+        return (0 until entries.length()).asSequence()
+            .mapNotNull { entries.optJSONObject(it) }
+            .firstOrNull {
+                it.optString("type") == "folder" && it.optString("name") == BACKUP_FOLDER
+            }?.optString("id")?.takeIf { it.isNotBlank() }
+    }
+
+    private fun findBackupFileId(accessToken: String, folderId: String): String? {
+        val entries = listFolderItems(accessToken, folderId)
+        return (0 until entries.length()).asSequence()
+            .mapNotNull { entries.optJSONObject(it) }
+            .firstOrNull {
+                it.optString("type") == "file" && it.optString("name") == BACKUP_FILE
+            }?.optString("id")?.takeIf { it.isNotBlank() }
+    }
+
+    private fun listFolderItems(accessToken: String, folderId: String): JSONArray {
+        val fields = URLEncoder.encode("id,name,type,modified_at", "UTF-8")
+        val connection = openConnection(
+            "$API/folders/$folderId/items?limit=1000&fields=$fields",
+            accessToken,
+            "GET"
+        )
+        try {
+            return JSONObject(readResponse(connection)).optJSONArray("entries") ?: JSONArray()
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    private fun openConnection(url: String, token: String, method: String) =
+        (URL(url).openConnection() as HttpURLConnection).apply {
+            requestMethod = method
+            connectTimeout = 20000
+            readTimeout = 30000
+            setRequestProperty("Authorization", "Bearer $token")
+            setRequestProperty("Accept", "application/json")
+            instanceFollowRedirects = true
+        }
+
+    private fun writePart(
+        output: java.io.OutputStream,
+        boundary: String,
+        name: String,
+        contentType: String,
+        bytes: ByteArray,
+        filename: String? = null
+    ) {
+        val filenameHeader = filename?.let { "; filename=\"$it\"" }.orEmpty()
+        output.write("--$boundary\r\n".toByteArray(Charsets.UTF_8))
+        output.write("Content-Disposition: form-data; name=\"$name\"$filenameHeader\r\n".toByteArray(Charsets.UTF_8))
+        output.write("Content-Type: $contentType\r\n\r\n".toByteArray(Charsets.UTF_8))
+        output.write(bytes)
+        output.write("\r\n".toByteArray(Charsets.UTF_8))
+    }
+
+    private fun readResponse(connection: HttpURLConnection): String {
+        val status = connection.responseCode
+        val stream = if (status in 200..299) connection.inputStream else connection.errorStream
+        val body = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+        if (status !in 200..299) {
+            val message = runCatching {
+                JSONObject(body).optString("message").ifBlank {
+                    JSONObject(body).optJSONObject("error")?.optString("message").orEmpty()
+                }
+            }.getOrNull()
+            throw IllegalStateException(
+                message?.takeIf { it.isNotBlank() } ?: "Box request failed (HTTP $status)."
+            )
+        }
+        return body
+    }
+}
