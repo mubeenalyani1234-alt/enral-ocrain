@@ -9,6 +9,7 @@ import android.app.AlarmManager
 import android.provider.Settings
 import android.media.RingtoneManager
 import android.widget.Toast
+import android.util.Log
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -297,6 +298,8 @@ private fun AlarmHome() {
                             scheduler.cancel(alarm.id)
                         }
                     }
+                }.onFailure { error ->
+                    Log.e("EnralMainActivity", "Could not recover alarm id=${alarm.id}", error)
                 }
             }
         }
