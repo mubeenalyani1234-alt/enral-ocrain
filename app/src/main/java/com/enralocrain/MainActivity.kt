@@ -117,6 +117,7 @@ private fun AlarmHome() {
     var editingAlarm by remember { mutableStateOf<AlarmEntity?>(null) }
     var defaultVibration by remember { mutableStateOf(context.getSharedPreferences("enral_settings", 0).getBoolean("default_vibration", true)) }
     var selectedFilter by remember { mutableStateOf("All") }
+    var selectedCategory by remember { mutableStateOf("All") }
     var pendingRestore by remember { mutableStateOf<List<AlarmEntity>?>(null) }
     var backupMessage by remember { mutableStateOf("Export a backup file or restore alarms from a previous backup.") }
     var driveMessage by remember { mutableStateOf("Google Drive is ready when you connect it.") }
@@ -248,16 +249,18 @@ private fun AlarmHome() {
         }
     }
 
-    val filteredAlarms = when (selectedFilter) {
+    val statusFilteredAlarms = when (selectedFilter) {
         "Active" -> alarms.filter { it.enabled }
         "Paused" -> alarms.filterNot { it.enabled }
         else -> alarms
     }
+    val filteredAlarms = if (selectedCategory == "All") statusFilteredAlarms
+        else statusFilteredAlarms.filter { it.category == selectedCategory }
     val nextAlarm = alarms.filter {
         it.enabled && it.triggerAtMillis > System.currentTimeMillis()
     }.minByOrNull { it.triggerAtMillis }
 
-    fun saveAlarm(label: String, triggerAt: Long, repeatType: String, ringtoneUri: String?, vibrationEnabled: Boolean, repeatDays: String = "", existingId: Long = 0L) {
+    fun saveAlarm(label: String, triggerAt: Long, repeatType: String, ringtoneUri: String?, vibrationEnabled: Boolean, repeatDays: String = "", existingId: Long = 0L, category: String = "Personal") {
         scope.launch {
             val weekdayKeys = mapOf(
                 Calendar.MONDAY to "MON", Calendar.TUESDAY to "TUE",
@@ -290,7 +293,8 @@ private fun AlarmHome() {
                         ringtoneUri = ringtoneUri,
                         vibrationEnabled = vibrationEnabled,
                         recurrenceDayOfMonth = anchorDay,
-                        recurrenceMonth = anchorMonth
+                        recurrenceMonth = anchorMonth,
+                        category = category
                     )
                 )
             }
@@ -305,7 +309,8 @@ private fun AlarmHome() {
                     ringtoneUri = ringtoneUri,
                     vibrationEnabled = vibrationEnabled,
                     recurrenceDayOfMonth = anchorDay,
-                    recurrenceMonth = anchorMonth
+                    recurrenceMonth = anchorMonth,
+                    category = category
                 )
             )
         }
@@ -408,6 +413,15 @@ private fun AlarmHome() {
                     )
                 }
             }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf("All", "Work", "Study", "Personal").forEach { category ->
+                    FilterChip(
+                        selected = selectedCategory == category,
+                        onClick = { selectedCategory = category },
+                        label = { Text(category, fontSize = 11.sp) }
+                    )
+                }
+            }
         }
         if (filteredAlarms.isEmpty()) {
             item {
@@ -469,10 +483,10 @@ private fun AlarmHome() {
             defaultVibration = defaultVibration,
             ringtoneUri = pendingRingtoneUri,
             onDismiss = { showCreateDialog = false; editingAlarm = null },
-            onSave = { label, triggerAt, repeatType, repeatDays, ringtoneUri, vibrationEnabled ->
+            onSave = { label, triggerAt, repeatType, repeatDays, ringtoneUri, vibrationEnabled, category ->
                 val oldId = editingAlarm?.id ?: 0L
                 if (oldId != 0L) scheduler.cancel(oldId)
-                saveAlarm(label, triggerAt, repeatType, ringtoneUri, vibrationEnabled, repeatDays, oldId)
+                saveAlarm(label, triggerAt, repeatType, ringtoneUri, vibrationEnabled, repeatDays, oldId, category)
                 showCreateDialog = false
                 editingAlarm = null
             },
@@ -605,6 +619,13 @@ private fun AlarmCard(alarm: AlarmEntity, onToggle: (Boolean) -> Unit, onEdit: (
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Surface(color = PaleBlue, shape = RoundedCornerShape(8.dp)) {
                     Text(
+                        alarm.category,
+                        color = Ink, fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp)
+                    )
+                }
+                Surface(color = PaleBlue, shape = RoundedCornerShape(8.dp)) {
+                    Text(
                         alarm.repeatType.lowercase().replaceFirstChar { it.uppercase() },
                         color = Accent, fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
@@ -624,12 +645,13 @@ private fun CreateAlarmDialog(
     defaultVibration: Boolean,
     ringtoneUri: String?,
     onDismiss: () -> Unit,
-    onSave: (String, Long, String, String, String?, Boolean) -> Unit,
+    onSave: (String, Long, String, String, String?, Boolean, String) -> Unit,
     onPickRingtone: () -> Unit
 ) {
     val context = LocalContext.current
     var label by remember(initialAlarm?.id) { mutableStateOf(initialAlarm?.label.orEmpty()) }
     var repeatType by remember(initialAlarm?.id) { mutableStateOf(initialAlarm?.repeatType ?: "NONE") }
+    var category by remember(initialAlarm?.id) { mutableStateOf(initialAlarm?.category ?: "Personal") }
     var vibrationEnabled by remember(initialAlarm?.id) { mutableStateOf(initialAlarm?.vibrationEnabled ?: defaultVibration) }
     val repeatOptions = listOf("NONE", "DAILY", "WEEKLY", "MONTHLY", "YEARLY")
     var selectedAt by remember(initialAlarm?.id) {
@@ -666,6 +688,16 @@ private fun CreateAlarmDialog(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(14.dp)
                 )
+                Text("CATEGORY", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                    listOf("Work", "Study", "Personal").forEach { option ->
+                        FilterChip(
+                            selected = category == option,
+                            onClick = { category = option },
+                            label = { Text(option, fontSize = 11.sp) }
+                        )
+                    }
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                     OutlinedButton(
                         onClick = {
@@ -768,7 +800,7 @@ private fun CreateAlarmDialog(
                 onClick = {
                     if (selectedAt <= System.currentTimeMillis()) error = "Please choose a future date and time."
                     else if (repeatType == "WEEKLY" && selectedDays.isEmpty()) error = "Select at least one weekday."
-                    else onSave(label.trim(), selectedAt, repeatType, selectedDays.sorted().joinToString(","), ringtoneUri, vibrationEnabled)
+                    else onSave(label.trim(), selectedAt, repeatType, selectedDays.sorted().joinToString(","), ringtoneUri, vibrationEnabled, category)
                 },
                 shape = RoundedCornerShape(12.dp)
             ) { Text(if (initialAlarm == null) "Save alarm" else "Update alarm") }
