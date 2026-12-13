@@ -14,6 +14,10 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.result.IntentSenderRequest
+import com.google.android.gms.auth.api.identity.AuthorizationRequest
+import com.google.android.gms.auth.api.identity.Identity
+import com.google.android.gms.common.api.Scope
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -59,6 +63,7 @@ import com.enralocrain.alarm.AlarmScheduler
 import com.enralocrain.data.AlarmDatabase
 import com.enralocrain.data.AlarmEntity
 import com.enralocrain.data.AlarmBackup
+import com.enralocrain.data.GoogleDriveBackup
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -114,6 +119,9 @@ private fun AlarmHome() {
     var selectedFilter by remember { mutableStateOf("All") }
     var pendingRestore by remember { mutableStateOf<List<AlarmEntity>?>(null) }
     var backupMessage by remember { mutableStateOf("Export a backup file or restore alarms from a previous backup.") }
+    var driveMessage by remember { mutableStateOf("Google Drive is ready when you connect it.") }
+    var driveBusy by remember { mutableStateOf(false) }
+    var pendingDriveAction by remember { mutableStateOf("UPLOAD") }
 
     val exportBackupLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         if (uri != null) scope.launch {
@@ -145,6 +153,88 @@ private fun AlarmHome() {
                 Toast.makeText(context, backupMessage, Toast.LENGTH_LONG).show()
             }
         }
+    }
+
+
+    fun runDriveAction(accessToken: String) {
+        val action = pendingDriveAction
+        driveBusy = true
+        scope.launch {
+            val result = runCatching {
+                withContext(Dispatchers.IO) {
+                    if (action == "UPLOAD") {
+                        val snapshot = dao.getAll()
+                        GoogleDriveBackup.upload(accessToken, AlarmBackup.toJson(snapshot))
+                        "Cloud backup uploaded: ${snapshot.size} alarm(s)."
+                    } else {
+                        val json = GoogleDriveBackup.downloadLatest(accessToken)
+                        val restored = AlarmBackup.fromJson(json)
+                        withContext(Dispatchers.Main) { pendingRestore = restored }
+                        "Cloud backup found: ${restored.size} alarm(s). Confirm restore to replace this phone's alarms."
+                    }
+                }
+            }
+            driveBusy = false
+            driveMessage = result.getOrElse { "Google Drive error: ${it.localizedMessage ?: "unknown error"}" }
+            Toast.makeText(context, driveMessage, Toast.LENGTH_LONG).show()
+        }
+    }
+
+    val driveAuthorizationLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartIntentSenderForResult()
+    ) { result ->
+        if (result.resultCode == android.app.Activity.RESULT_OK) {
+            runCatching {
+                Identity.getAuthorizationClient(context).getAuthorizationResultFromIntent(result.data)
+            }.onSuccess { authorization ->
+                val token = authorization.accessToken
+                if (!token.isNullOrBlank()) runDriveAction(token)
+                else {
+                    driveBusy = false
+                    driveMessage = "Google did not return an access token. Please try again."
+                }
+            }.onFailure {
+                driveBusy = false
+                driveMessage = "Google authorization failed: ${it.localizedMessage ?: "cancelled"}"
+            }
+        } else {
+            driveBusy = false
+            driveMessage = "Google Drive permission was not granted."
+        }
+    }
+
+    fun requestDriveAccess(action: String) {
+        pendingDriveAction = action
+        driveBusy = true
+        val request = AuthorizationRequest.builder()
+            .setRequestedScopes(listOf(Scope("https://www.googleapis.com/auth/drive.appdata")))
+            .build()
+        Identity.getAuthorizationClient(context).authorize(request)
+            .addOnSuccessListener { authorization ->
+                if (authorization.hasResolution()) {
+                    val pendingIntent = authorization.pendingIntent
+                    if (pendingIntent != null) {
+                        driveAuthorizationLauncher.launch(
+                            IntentSenderRequest.Builder(pendingIntent.intentSender).build()
+                        )
+                    } else {
+                        driveBusy = false
+                        driveMessage = "Google authorization could not be started."
+                    }
+                } else {
+                    val token = authorization.accessToken
+                    if (!token.isNullOrBlank()) runDriveAction(token)
+                    else {
+                        driveBusy = false
+                        driveMessage = "Google did not return an access token."
+                    }
+                }
+            }
+            .addOnFailureListener { error ->
+                driveBusy = false
+                driveMessage = "Google Drive authorization failed: ${error.localizedMessage ?: "unknown error"}"
+                Toast.makeText(context, driveMessage, Toast.LENGTH_LONG).show()
+            }
     }
 
     LaunchedEffect(Unit) {
@@ -425,6 +515,16 @@ private fun AlarmHome() {
                     }
                     Text(backupMessage, color = Muted, fontSize = 11.sp)
                     Text("Restore replaces the alarms currently saved on this phone.", color = Color(0xFFB36A20), fontSize = 11.sp)
+                    androidx.compose.material3.HorizontalDivider()
+                    Text("GOOGLE DRIVE CLOUD BACKUP", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Button(onClick = { requestDriveAccess("UPLOAD") }, enabled = !driveBusy, modifier = Modifier.fillMaxWidth()) {
+                        Text(if (driveBusy) "Please wait..." else "Back up to Google Drive")
+                    }
+                    OutlinedButton(onClick = { requestDriveAccess("RESTORE") }, enabled = !driveBusy, modifier = Modifier.fillMaxWidth()) {
+                        Text("Restore from Google Drive")
+                    }
+                    Text(driveMessage, color = Muted, fontSize = 11.sp)
+                    Text("Uses private Google app storage. Permission is requested only when you tap a Drive action.", color = Muted, fontSize = 10.sp)
                     Text("ENRAL OCRAIN • Android 8 and above", color = Muted, fontSize = 11.sp)
                 }
             },
