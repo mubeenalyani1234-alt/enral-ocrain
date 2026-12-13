@@ -7,6 +7,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import com.enralocrain.data.AlarmDatabase
 import com.enralocrain.data.AlarmHistoryLogger
@@ -23,25 +24,37 @@ class AlarmReceiver : BroadcastReceiver() {
         val appContext = context.applicationContext
 
         CoroutineScope(Dispatchers.IO).launch {
+            var ringtoneUri: String? = null
+            var vibrationEnabled = true
             try {
                 val dao = AlarmDatabase.getInstance(appContext).alarmDao()
                 val alarm = if (alarmId >= 0L) dao.getById(alarmId) else null
-                if (alarmId >= 0L) AlarmHistoryLogger.record(appContext, alarmId, "RING")
-                if (alarmId >= 0L && !isSnooze) {
-                    if (alarm != null && alarm.enabled) {
-                        val next = RecurrenceCalculator.nextOccurrence(alarm)
-                        if (next != null) {
-                            val updated = alarm.copy(triggerAtMillis = next)
-                            dao.upsert(updated)
-                            AlarmScheduler(appContext).schedule(updated)
-                        } else if (alarm.repeatType == "NONE") {
-                            dao.setEnabled(alarm.id, false)
-                        }
+                ringtoneUri = alarm?.ringtoneUri
+                vibrationEnabled = alarm?.vibrationEnabled ?: true
+
+                if (alarmId >= 0L) {
+                    runCatching { AlarmHistoryLogger.record(appContext, alarmId, "RING") }
+                        .onFailure { Log.w(TAG, "Could not record alarm history", it) }
+                }
+
+                if (alarmId >= 0L && !isSnooze && alarm != null && alarm.enabled) {
+                    val next = RecurrenceCalculator.nextOccurrence(alarm)
+                    if (next != null) {
+                        val updated = alarm.copy(triggerAtMillis = next)
+                        dao.upsert(updated)
+                        AlarmScheduler(appContext).schedule(updated)
+                    } else if (alarm.repeatType == "NONE") {
+                        dao.setEnabled(alarm.id, false)
                     }
                 }
-                showAlarmNotification(appContext, alarmId, alarm?.ringtoneUri, alarm?.vibrationEnabled ?: true)
+            } catch (error: Exception) {
+                Log.e(TAG, "Alarm data processing failed; showing the ringing alert anyway", error)
             } finally {
+                runCatching {
+                    showAlarmNotification(appContext, alarmId, ringtoneUri, vibrationEnabled)
+                }.onFailure { Log.e(TAG, "Could not display alarm notification", it) }
                 runCatching { UpcomingAlarmWidgetProvider.refresh(appContext) }
+                    .onFailure { Log.w(TAG, "Could not refresh alarm widget", it) }
                 pendingResult.finish()
             }
         }
@@ -53,11 +66,7 @@ class AlarmReceiver : BroadcastReceiver() {
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             manager.createNotificationChannel(
-                NotificationChannel(
-                    channelId,
-                    "Alarm alerts",
-                    NotificationManager.IMPORTANCE_HIGH
-                )
+                NotificationChannel(channelId, "Alarm alerts", NotificationManager.IMPORTANCE_HIGH)
             )
         }
 
@@ -69,23 +78,20 @@ class AlarmReceiver : BroadcastReceiver() {
                 .putExtra(AlarmRingingActivity.EXTRA_RINGTONE_URI, ringtoneUri)
                 .putExtra(AlarmRingingActivity.EXTRA_VIBRATION_ENABLED, vibrationEnabled)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
-            PendingIntent.FLAG_UPDATE_CURRENT or
-                (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PendingIntent.FLAG_IMMUTABLE else 0)
+            PendingIntent.FLAG_UPDATE_CURRENT or immutableFlag()
         )
 
         val snoozeIntent = PendingIntent.getBroadcast(
             context,
             alarmId.toInt() xor 0x5A0,
             Intent(context, SnoozeReceiver::class.java).putExtra(EXTRA_ALARM_ID, alarmId),
-            PendingIntent.FLAG_UPDATE_CURRENT or
-                (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PendingIntent.FLAG_IMMUTABLE else 0)
+            PendingIntent.FLAG_UPDATE_CURRENT or immutableFlag()
         )
         val dismissIntent = PendingIntent.getBroadcast(
             context,
             alarmId.toInt() xor 0xD15,
             Intent(context, DismissReceiver::class.java).putExtra(EXTRA_ALARM_ID, alarmId),
-            PendingIntent.FLAG_UPDATE_CURRENT or
-                (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PendingIntent.FLAG_IMMUTABLE else 0)
+            PendingIntent.FLAG_UPDATE_CURRENT or immutableFlag()
         )
 
         val notification = NotificationCompat.Builder(context, channelId)
@@ -104,8 +110,12 @@ class AlarmReceiver : BroadcastReceiver() {
         manager.notify(if (alarmId >= 0) alarmId.toInt() else 1, notification)
     }
 
+    private fun immutableFlag(): Int =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PendingIntent.FLAG_IMMUTABLE else 0
+
     companion object {
         const val EXTRA_ALARM_ID = "com.enralocrain.extra.ALARM_ID"
         const val EXTRA_IS_SNOOZE = "com.enralocrain.extra.IS_SNOOZE"
+        private const val TAG = "EnralAlarmReceiver"
     }
 }
