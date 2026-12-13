@@ -60,7 +60,7 @@ object AlarmBackup {
                 vibrationEnabled = item.optBoolean("vibrationEnabled", true),
                 recurrenceDayOfMonth = item.optInt("recurrenceDayOfMonth", 0),
                 recurrenceMonth = item.optInt("recurrenceMonth", -1),
-                category = item.optString("category", "Personal").takeIf { it in setOf("Work", "Study", "Personal") } ?: "Personal"
+                category = item.optString("category", "Personal").trim().take(24).ifBlank { "Personal" }
             )
         }
         return restored
