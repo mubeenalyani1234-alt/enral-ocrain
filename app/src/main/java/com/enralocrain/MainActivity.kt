@@ -6,6 +6,7 @@ import android.app.TimePickerDialog
 import android.content.pm.PackageManager
 import android.content.Intent
 import android.media.RingtoneManager
+import android.widget.Toast
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -57,6 +58,7 @@ import androidx.compose.ui.unit.sp
 import com.enralocrain.alarm.AlarmScheduler
 import com.enralocrain.data.AlarmDatabase
 import com.enralocrain.data.AlarmEntity
+import com.enralocrain.data.AlarmBackup
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -110,6 +112,40 @@ private fun AlarmHome() {
     var editingAlarm by remember { mutableStateOf<AlarmEntity?>(null) }
     var defaultVibration by remember { mutableStateOf(context.getSharedPreferences("enral_settings", 0).getBoolean("default_vibration", true)) }
     var selectedFilter by remember { mutableStateOf("All") }
+    var pendingRestore by remember { mutableStateOf<List<AlarmEntity>?>(null) }
+    var backupMessage by remember { mutableStateOf("Export a backup file or restore alarms from a previous backup.") }
+
+    val exportBackupLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri != null) scope.launch {
+            val result = runCatching {
+                val snapshot = withContext(Dispatchers.IO) { dao.getAll() }
+                val json = AlarmBackup.toJson(snapshot)
+                withContext(Dispatchers.IO) {
+                    context.contentResolver.openOutputStream(uri)?.bufferedWriter()?.use { it.write(json) }
+                        ?: error("Could not open the selected file.")
+                }
+                snapshot.size
+            }
+            backupMessage = result.fold({ "Backup saved: $it alarm(s)." }, { "Backup failed: ${it.localizedMessage ?: "unknown error"}" })
+            Toast.makeText(context, backupMessage, Toast.LENGTH_LONG).show()
+        }
+    }
+
+    val importBackupLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) scope.launch {
+            val result = runCatching {
+                val json = withContext(Dispatchers.IO) {
+                    context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                        ?: error("Could not read the selected file.")
+                }
+                AlarmBackup.fromJson(json)
+            }
+            result.onSuccess { pendingRestore = it }.onFailure {
+                backupMessage = "Could not read backup: ${it.localizedMessage ?: "invalid file"}"
+                Toast.makeText(context, backupMessage, Toast.LENGTH_LONG).show()
+            }
+        }
+    }
 
     LaunchedEffect(Unit) {
         if (Build.VERSION.SDK_INT >= 33 &&
@@ -338,6 +374,29 @@ private fun AlarmHome() {
         )
     }
 
+    if (pendingRestore != null) {
+        AlertDialog(
+            onDismissRequest = { pendingRestore = null },
+            title = { Text("Restore backup?", color = Ink, fontWeight = FontWeight.Bold) },
+            text = { Text("This will replace all ${alarms.size} alarm(s) currently on this phone with ${pendingRestore!!.size} alarm(s) from the backup.", color = Ink) },
+            confirmButton = {
+                Button(onClick = {
+                    val restored = pendingRestore.orEmpty()
+                    pendingRestore = null
+                    scope.launch {
+                        val result = runCatching {
+                            withContext(Dispatchers.IO) { alarms.forEach { scheduler.cancel(it.id) }; dao.replaceAll(restored) }
+                            withContext(Dispatchers.IO) { restored.filter { it.enabled }.forEach(scheduler::schedule) }
+                        }
+                        backupMessage = if (result.isSuccess) "Restore complete: ${restored.size} alarm(s)." else "Restore failed: ${result.exceptionOrNull()?.localizedMessage ?: "unknown error"}"
+                        Toast.makeText(context, backupMessage, Toast.LENGTH_LONG).show()
+                    }
+                }) { Text("Replace alarms") }
+            },
+            dismissButton = { TextButton(onClick = { pendingRestore = null }) { Text("Cancel") } }
+        )
+    }
+
     if (showSettingsDialog) {
         AlertDialog(
             onDismissRequest = { showSettingsDialog = false },
@@ -356,6 +415,16 @@ private fun AlarmHome() {
                         })
                     }
                     Text("Existing alarms keep their own sound and vibration settings.", color = Muted, fontSize = 12.sp)
+                    androidx.compose.material3.HorizontalDivider()
+                    Text("BACKUP & RESTORE", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Button(onClick = { exportBackupLauncher.launch("enral-ocrain-backup.json") }, modifier = Modifier.fillMaxWidth()) {
+                        Text("Export backup (JSON)")
+                    }
+                    OutlinedButton(onClick = { importBackupLauncher.launch(arrayOf("application/json", "text/*")) }, modifier = Modifier.fillMaxWidth()) {
+                        Text("Restore from backup")
+                    }
+                    Text(backupMessage, color = Muted, fontSize = 11.sp)
+                    Text("Restore replaces the alarms currently saved on this phone.", color = Color(0xFFB36A20), fontSize = 11.sp)
                     Text("ENRAL OCRAIN • Android 8 and above", color = Muted, fontSize = 11.sp)
                 }
             },
