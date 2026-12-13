@@ -27,7 +27,7 @@ object AlarmCommandParser {
         if (input.isBlank()) return null
 
         val selectedDays = weekdayTokens
-            .filterValues { tokens -> tokens.any { token -> Regex("""\\b${Regex.escape(token)}\\b""").containsMatchIn(input) } }
+            .filterValues { tokens -> tokens.any { token -> Regex("""\b${Regex.escape(token)}\b""").containsMatchIn(input) } }
             .keys
             .sorted()
         val repeat = when {
@@ -50,8 +50,8 @@ object AlarmCommandParser {
             }
         }
 
-        val relative = Regex("""in\\s+(\\d+)\\s+(minute|minutes|min|hour|hours|day|days)""").find(input)
-        val urduRelative = Regex("""(\\d+)\\s+(minute|minutes|min|hour|hours)\\s+baad""").find(input)
+        val relative = Regex("""in\s+(\d+)\s+(minute|minutes|min|hour|hours|day|days)""").find(input)
+        val urduRelative = Regex("""(\d+)\s+(minute|minutes|min|hour|hours)\s+baad""").find(input)
         if (relative != null || urduRelative != null) {
             val match = relative ?: urduRelative!!
             val amount = match.groupValues[1].toLongOrNull() ?: return null
@@ -65,7 +65,7 @@ object AlarmCommandParser {
             return ParsedAlarmCommand("Quick reminder", at, repeat)
         }
 
-        val timeMatch = Regex("""(?:at\\s*)?(\\d{1,2})(?::(\\d{2}))?\\s*(am|pm)?(?:\\s*baje)?""").find(input)
+        val timeMatch = Regex("""(?:at\s*)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)?(?:\s*baje)?""").find(input)
             ?: return null
         var hour = timeMatch.groupValues[1].toIntOrNull() ?: return null
         val minute = timeMatch.groupValues[2].toIntOrNull() ?: 0
