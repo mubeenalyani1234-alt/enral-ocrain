@@ -4,6 +4,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import com.enralocrain.data.AlarmDatabase
+import com.enralocrain.widget.UpcomingAlarmWidgetProvider
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -55,6 +56,7 @@ class BootCompletedReceiver : BroadcastReceiver() {
                     }
                 }
             } finally {
+                runCatching { UpcomingAlarmWidgetProvider.refresh(appContext) }
                 pendingResult.finish()
             }
         }
