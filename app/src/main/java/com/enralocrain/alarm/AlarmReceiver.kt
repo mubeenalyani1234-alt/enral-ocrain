@@ -10,6 +10,7 @@ import android.os.Build
 import androidx.core.app.NotificationCompat
 import com.enralocrain.data.AlarmDatabase
 import com.enralocrain.data.AlarmHistoryLogger
+import com.enralocrain.widget.UpcomingAlarmWidgetProvider
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -40,6 +41,7 @@ class AlarmReceiver : BroadcastReceiver() {
                 }
                 showAlarmNotification(appContext, alarmId, alarm?.ringtoneUri, alarm?.vibrationEnabled ?: true)
             } finally {
+                runCatching { UpcomingAlarmWidgetProvider.refresh(appContext) }
                 pendingResult.finish()
             }
         }
