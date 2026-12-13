@@ -66,6 +66,7 @@ import com.enralocrain.data.AlarmDatabase
 import com.enralocrain.data.AlarmEntity
 import com.enralocrain.data.AlarmBackup
 import com.enralocrain.data.GoogleDriveBackup
+import com.enralocrain.widget.UpcomingAlarmWidgetProvider
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -258,6 +259,7 @@ private fun AlarmHome() {
         withContext(Dispatchers.IO) {
             dao.getEnabled().forEach(scheduler::schedule)
         }
+        UpcomingAlarmWidgetProvider.refresh(context)
     }
 
     val statusFilteredAlarms = when (selectedFilter) {
@@ -338,6 +340,7 @@ private fun AlarmHome() {
                     category = category
                 )
             )
+            UpcomingAlarmWidgetProvider.refresh(context)
         }
     }
 
