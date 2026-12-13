@@ -169,8 +169,8 @@ private fun AlarmHome() {
                 withContext(Dispatchers.IO) {
                     if (action == "UPLOAD") {
                         val snapshot = dao.getAll()
-                        GoogleDriveBackup.upload(accessToken, AlarmBackup.toJson(snapshot))
-                        "Cloud backup uploaded: ${snapshot.size} alarm(s)."
+                        val uploadStatus = GoogleDriveBackup.upload(accessToken, AlarmBackup.toJson(snapshot))
+                        "$uploadStatus • ${snapshot.size} alarm(s)."
                     } else {
                         val json = GoogleDriveBackup.downloadLatest(accessToken)
                         val restored = AlarmBackup.fromJson(json)
