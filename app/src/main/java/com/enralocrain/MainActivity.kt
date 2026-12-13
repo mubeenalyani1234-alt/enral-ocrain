@@ -269,7 +269,7 @@ private fun AlarmHome() {
                 if (repeatType == "WEEKLY" && repeatDays.isNotBlank()) {
                     val selected = repeatDays.split(",").toSet()
                     var attempts = 0
-                    while (weekdayKeys[get(Calendar.DAY_OF_WEEK)] !in selected && attempts < 7) {
+                    while ((weekdayKeys[get(Calendar.DAY_OF_WEEK)] ?: "") !in selected && attempts < 7) {
                         add(Calendar.DAY_OF_YEAR, 1)
                         attempts++
                     }
