@@ -29,6 +29,8 @@ class AlarmRingingActivity : Activity() {
     private var vibrationEnabled: Boolean = true
     private val volumeHandler = Handler(Looper.getMainLooper())
     private var volumeStep = 0
+    private var initialVolume = 0.15f
+    private var rampIntervalMs = 1_000L
     private val volumeRamp = object : Runnable {
         override fun run() {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return
@@ -36,7 +38,7 @@ class AlarmRingingActivity : Activity() {
             volumeStep = (volumeStep + 1).coerceAtMost(VOLUME_RAMP_STEPS)
             activeRingtone.setVolume(INITIAL_VOLUME + (1f - INITIAL_VOLUME) * volumeStep / VOLUME_RAMP_STEPS)
             if (volumeStep < VOLUME_RAMP_STEPS && activeRingtone.isPlaying) {
-                volumeHandler.postDelayed(this, VOLUME_RAMP_INTERVAL_MS)
+                volumeHandler.postDelayed(this, rampIntervalMs)
             }
         }
     }
@@ -51,6 +53,10 @@ class AlarmRingingActivity : Activity() {
         super.onCreate(savedInstanceState)
         alarmId = intent.getLongExtra(AlarmReceiver.EXTRA_ALARM_ID, -1L)
         vibrationEnabled = intent.getBooleanExtra(EXTRA_VIBRATION_ENABLED, true)
+        val volumePreferences = getSharedPreferences("enral_settings", MODE_PRIVATE)
+        initialVolume = volumePreferences.getInt("alarm_start_volume_percent", 15).coerceIn(5, 50) / 100f
+        val rampSeconds = volumePreferences.getInt("alarm_volume_ramp_seconds", 12).coerceIn(5, 60)
+        rampIntervalMs = (rampSeconds * 1_000L / VOLUME_RAMP_STEPS).coerceAtLeast(100L)
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
             setShowWhenLocked(true)
@@ -80,7 +86,7 @@ class AlarmRingingActivity : Activity() {
             gravity = Gravity.CENTER
         }, matchWidth())
         layout.addView(TextView(this).apply {
-            text = "Alarm is ringing\nVolume gradually increases"
+            text = "Alarm is ringing\nVolume rises over ${rampSeconds} seconds"
             textSize = 22f
             gravity = Gravity.CENTER
             setPadding(0, 24, 0, 40)
@@ -142,11 +148,11 @@ class AlarmRingingActivity : Activity() {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                         isLooping = true
                         volumeStep = 0
-                        setVolume(INITIAL_VOLUME)
+                        setVolume(initialVolume)
                     }
                     play()
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                        volumeHandler.postDelayed(volumeRamp, VOLUME_RAMP_INTERVAL_MS)
+                        volumeHandler.postDelayed(volumeRamp, rampIntervalMs)
                     }
                 }
             }
@@ -186,8 +192,6 @@ class AlarmRingingActivity : Activity() {
         const val ACTION_FINISH = "com.enralocrain.action.FINISH_RINGING"
         const val EXTRA_RINGTONE_URI = "com.enralocrain.extra.RINGTONE_URI"
         const val EXTRA_VIBRATION_ENABLED = "com.enralocrain.extra.VIBRATION_ENABLED"
-        private const val INITIAL_VOLUME = 0.15f
         private const val VOLUME_RAMP_STEPS = 12
-        private const val VOLUME_RAMP_INTERVAL_MS = 1_000L
     }
 }
