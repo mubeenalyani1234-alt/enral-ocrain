@@ -8,7 +8,6 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import androidx.core.app.NotificationCompat
-import com.enralocrain.MainActivity
 import com.enralocrain.data.AlarmDatabase
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -66,6 +65,16 @@ class AlarmReceiver : BroadcastReceiver() {
                 (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PendingIntent.FLAG_IMMUTABLE else 0)
         )
 
+        val fullScreenIntent = PendingIntent.getActivity(
+            context,
+            alarmId.toInt() xor 0xA17,
+            Intent(context, AlarmRingingActivity::class.java)
+                .putExtra(EXTRA_ALARM_ID, alarmId)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+            PendingIntent.FLAG_UPDATE_CURRENT or
+                (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PendingIntent.FLAG_IMMUTABLE else 0)
+        )
+
         val snoozeIntent = PendingIntent.getBroadcast(
             context,
             alarmId.toInt() xor 0x5A0,
@@ -88,7 +97,8 @@ class AlarmReceiver : BroadcastReceiver() {
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setCategory(NotificationCompat.CATEGORY_ALARM)
             .setAutoCancel(false)
-            .setContentIntent(openApp)
+            .setContentIntent(fullScreenIntent)
+            .setFullScreenIntent(fullScreenIntent, true)
             .addAction(android.R.drawable.ic_lock_idle_alarm, "Snooze 10 min", snoozeIntent)
             .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Dismiss", dismissIntent)
             .build()
