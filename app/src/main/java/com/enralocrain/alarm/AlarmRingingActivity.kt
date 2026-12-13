@@ -11,6 +11,8 @@ import android.media.RingtoneManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.view.Gravity
@@ -25,6 +27,19 @@ class AlarmRingingActivity : Activity() {
     private var vibrator: Vibrator? = null
     private var alarmId: Long = -1L
     private var vibrationEnabled: Boolean = true
+    private val volumeHandler = Handler(Looper.getMainLooper())
+    private var volumeStep = 0
+    private val volumeRamp = object : Runnable {
+        override fun run() {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return
+            val activeRingtone = ringtone ?: return
+            volumeStep = (volumeStep + 1).coerceAtMost(VOLUME_RAMP_STEPS)
+            activeRingtone.setVolume(INITIAL_VOLUME + (1f - INITIAL_VOLUME) * volumeStep / VOLUME_RAMP_STEPS)
+            if (volumeStep < VOLUME_RAMP_STEPS && activeRingtone.isPlaying) {
+                volumeHandler.postDelayed(this, VOLUME_RAMP_INTERVAL_MS)
+            }
+        }
+    }
 
     private val finishReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -65,7 +80,7 @@ class AlarmRingingActivity : Activity() {
             gravity = Gravity.CENTER
         }, matchWidth())
         layout.addView(TextView(this).apply {
-            text = "Alarm is ringing"
+            text = "Alarm is ringing\nVolume gradually increases"
             textSize = 22f
             gravity = Gravity.CENTER
             setPadding(0, 24, 0, 40)
@@ -124,8 +139,15 @@ class AlarmRingingActivity : Activity() {
                             .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
                             .build()
                     }
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) isLooping = true
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                        isLooping = true
+                        volumeStep = 0
+                        setVolume(INITIAL_VOLUME)
+                    }
                     play()
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                        volumeHandler.postDelayed(volumeRamp, VOLUME_RAMP_INTERVAL_MS)
+                    }
                 }
             }
         } catch (_: Exception) {
@@ -154,6 +176,7 @@ class AlarmRingingActivity : Activity() {
             unregisterReceiver(finishReceiver)
         } catch (_: IllegalArgumentException) {
         }
+        volumeHandler.removeCallbacks(volumeRamp)
         ringtone?.stop()
         vibrator?.cancel()
         super.onDestroy()
@@ -163,5 +186,8 @@ class AlarmRingingActivity : Activity() {
         const val ACTION_FINISH = "com.enralocrain.action.FINISH_RINGING"
         const val EXTRA_RINGTONE_URI = "com.enralocrain.extra.RINGTONE_URI"
         const val EXTRA_VIBRATION_ENABLED = "com.enralocrain.extra.VIBRATION_ENABLED"
+        private const val INITIAL_VOLUME = 0.15f
+        private const val VOLUME_RAMP_STEPS = 12
+        private const val VOLUME_RAMP_INTERVAL_MS = 1_000L
     }
 }
