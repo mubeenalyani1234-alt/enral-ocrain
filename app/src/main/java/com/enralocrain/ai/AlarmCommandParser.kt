@@ -51,7 +51,7 @@ object AlarmCommandParser {
         }
 
         val relative = Regex("""in\s+(\d+)\s+(minute|minutes|min|hour|hours|day|days)""").find(input)
-        val urduRelative = Regex("""(\d+)\s+(minute|minutes|min|hour|hours)\s+baad""").find(input)
+        val urduRelative = Regex("""(\d+)\s+(minute|minutes|min|hour|hours|ghanta|ghantay|ghante|din|day|days)\s+baad""").find(input)
         if (relative != null || urduRelative != null) {
             val match = relative ?: urduRelative!!
             val amount = match.groupValues[1].toLongOrNull() ?: return null
