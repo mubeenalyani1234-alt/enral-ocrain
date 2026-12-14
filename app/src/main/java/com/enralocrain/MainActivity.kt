@@ -1174,11 +1174,11 @@ private fun AlarmHome(
 
 @Composable
 private fun DashboardStatCard(title: String, value: String, subtitle: String, modifier: Modifier = Modifier, tint: Color) {
-    Card(modifier = modifier, shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = Color.White),
+    Card(modifier = modifier, shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         border = androidx.compose.foundation.BorderStroke(1.dp, CardBorder), elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)) {
         Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 11.dp, vertical = 13.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Surface(color = tint, shape = RoundedCornerShape(7.dp)) {
-                Text(title, color = Ink, fontSize = 8.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp))
+            Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = RoundedCornerShape(7.dp)) {
+                Text(title, color = MaterialTheme.colorScheme.onPrimaryContainer, fontSize = 8.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp))
             }
             Text(value, color = Ink, fontSize = 23.sp, fontWeight = FontWeight.ExtraBold)
             Text(subtitle, color = Muted, fontSize = 9.sp, maxLines = 1)
@@ -1252,7 +1252,7 @@ private fun AlarmCard(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         border = androidx.compose.foundation.BorderStroke(
             1.dp,
-            if (alarm.enabled) Color(0xFFDCE5FA) else CardBorder
+            if (alarm.enabled) MaterialTheme.colorScheme.primary.copy(alpha = 0.35f) else CardBorder
         ),
         elevation = CardDefaults.cardElevation(defaultElevation = if (alarm.enabled) 2.dp else 0.dp)
     ) {
@@ -1285,12 +1285,12 @@ private fun AlarmCard(
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(1.dp)) {
                     Switch(checked = alarm.enabled, onCheckedChange = onToggle)
                     Surface(
-                        color = if (alarm.enabled) Color(0xFFE6F6EE) else Color(0xFFF0F2F6),
+                        color = if (alarm.enabled) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant,
                         shape = RoundedCornerShape(50)
                     ) {
                         Text(
                             if (alarm.enabled) "ACTIVE" else "PAUSED",
-                            color = if (alarm.enabled) Color(0xFF23834A) else Muted,
+                            color = if (alarm.enabled) MaterialTheme.colorScheme.onSecondaryContainer else Muted,
                             fontSize = 9.sp,
                             fontWeight = FontWeight.ExtraBold,
                             modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
@@ -1313,7 +1313,7 @@ private fun AlarmCard(
                         modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp)
                     )
                 }
-                Surface(color = Color(0xFFF0F2FF), shape = RoundedCornerShape(9.dp)) {
+                Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = RoundedCornerShape(9.dp)) {
                     Text(
                         repeatLabel,
                         color = Accent,
