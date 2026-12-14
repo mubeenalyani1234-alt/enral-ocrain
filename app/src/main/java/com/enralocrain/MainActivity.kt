@@ -108,13 +108,21 @@ class MainActivity : ComponentActivity() {
             var darkTheme by remember {
                 mutableStateOf(preferences.getBoolean("dark_theme", false))
             }
-            EnralTheme(darkTheme = darkTheme) {
+            var accentName by remember {
+                mutableStateOf(preferences.getString("accent_name", "Blue") ?: "Blue")
+            }
+            EnralTheme(darkTheme = darkTheme, accentName = accentName) {
                 Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     AlarmHome(
                         darkTheme = darkTheme,
                         onDarkThemeChange = { enabled ->
                             darkTheme = enabled
                             preferences.edit().putBoolean("dark_theme", enabled).apply()
+                        },
+                        accentName = accentName,
+                        onAccentChange = { selected ->
+                            accentName = selected
+                            preferences.edit().putString("accent_name", selected).apply()
                         }
                     )
                 }
@@ -126,7 +134,9 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun AlarmHome(
     darkTheme: Boolean,
-    onDarkThemeChange: (Boolean) -> Unit
+    onDarkThemeChange: (Boolean) -> Unit,
+    accentName: String,
+    onAccentChange: (String) -> Unit
 ) {
     val context = LocalContext.current
     val database = remember { AlarmDatabase.getInstance(context) }
@@ -973,6 +983,17 @@ private fun AlarmHome(
                             Text("Use a darker navy interface throughout the app.", color = Muted, fontSize = 12.sp)
                         }
                         Switch(checked = darkTheme, onCheckedChange = onDarkThemeChange)
+                    }
+                    Text("ACCENT COLOR", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Text("Choose the highlight color used across buttons, chips and alarm cards.", color = Muted, fontSize = 12.sp)
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(listOf("Blue", "Violet", "Teal", "Rose", "Amber")) { option ->
+                            FilterChip(
+                                selected = accentName == option,
+                                onClick = { onAccentChange(option) },
+                                label = { Text(option) }
+                            )
+                        }
                     }
                     androidx.compose.material3.HorizontalDivider()
                     Text("DEFAULTS FOR NEW ALARMS", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
