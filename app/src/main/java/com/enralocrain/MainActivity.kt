@@ -29,12 +29,15 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -1128,7 +1131,6 @@ private fun CreateAlarmDialog(
     var repeatInterval by remember(initialAlarm?.id) { mutableStateOf(initialAlarm?.repeatInterval?.coerceIn(1, 4) ?: 1) }
     var category by remember(initialAlarm?.id) { mutableStateOf(initialAlarm?.category ?: "Personal") }
     var vibrationEnabled by remember(initialAlarm?.id) { mutableStateOf(initialAlarm?.vibrationEnabled ?: defaultVibration) }
-    val repeatOptions = listOf("NONE", "DAILY", "WEEKLY", "MONTHLY", "YEARLY")
     var selectedAt by remember(initialAlarm?.id) {
         mutableStateOf(initialAlarm?.triggerAtMillis ?: Calendar.getInstance().apply { add(Calendar.MINUTE, 2) }.timeInMillis)
     }
@@ -1143,148 +1145,172 @@ private fun CreateAlarmDialog(
 
     val dateText = SimpleDateFormat("EEE, d MMM yyyy", Locale.getDefault()).format(Date(selectedAt))
     val timeText = SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(selectedAt))
+    val sectionShape = RoundedCornerShape(18.dp)
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        shape = RoundedCornerShape(24.dp),
+        shape = RoundedCornerShape(28.dp),
+        containerColor = MaterialTheme.colorScheme.surface,
         title = {
-            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(if (initialAlarm == null) "Create alarm" else "Edit alarm", color = Ink, fontWeight = FontWeight.Bold)
-                Text("Choose when you want to be reminded.", color = Muted, fontSize = 12.sp)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(if (initialAlarm == null) "Create your alarm" else "Edit your alarm", color = Ink, fontWeight = FontWeight.ExtraBold, fontSize = 21.sp)
+                    Text("Build a schedule that works for you.", color = Muted, fontSize = 12.sp)
+                }
+                Surface(color = PaleBlue, shape = RoundedCornerShape(14.dp), modifier = Modifier.size(44.dp)) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Text("◷", color = Accent, fontSize = 25.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
             }
         },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                OutlinedTextField(
-                    value = label,
-                    onValueChange = { label = it },
-                    label = { Text("Alarm name (optional)") },
-                    singleLine = true,
+            Column(
+                modifier = Modifier.fillMaxWidth().heightIn(max = 520.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Card(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(14.dp)
-                )
-                Text("CATEGORY", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                OutlinedTextField(
-                    value = category,
-                    onValueChange = { category = it.take(24) },
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true,
-                    label = { Text("Category name") },
-                    placeholder = { Text("e.g. Fitness, Family, Projects") },
-                    shape = RoundedCornerShape(14.dp)
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-                    listOf("Work", "Study", "Personal").forEach { option ->
-                        FilterChip(
-                            selected = category.equals(option, ignoreCase = true),
-                            onClick = { category = option },
-                            label = { Text(option, fontSize = 11.sp) }
+                    shape = RoundedCornerShape(22.dp),
+                    colors = CardDefaults.cardColors(containerColor = Color(0xFFF0F3FF)),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
+                ) {
+                    Column(modifier = Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text("SCHEDULE", color = Accent, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.sp)
+                        Text(timeText, color = Ink, fontSize = 31.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.8).sp)
+                        Text(dateText, color = Muted, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                            OutlinedButton(
+                                onClick = {
+                                    val calendar = Calendar.getInstance().apply { timeInMillis = selectedAt }
+                                    DatePickerDialog(context, { _, year, month, day ->
+                                        val updated = Calendar.getInstance().apply {
+                                            timeInMillis = selectedAt
+                                            set(Calendar.YEAR, year)
+                                            set(Calendar.MONTH, month)
+                                            set(Calendar.DAY_OF_MONTH, day)
+                                        }
+                                        selectedAt = updated.timeInMillis
+                                        error = null
+                                    }, calendar.get(Calendar.YEAR), calendar.get(Calendar.MONTH), calendar.get(Calendar.DAY_OF_MONTH)).show()
+                                },
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(13.dp)
+                            ) { Text("Choose date", fontSize = 12.sp) }
+                            OutlinedButton(
+                                onClick = {
+                                    val calendar = Calendar.getInstance().apply { timeInMillis = selectedAt }
+                                    TimePickerDialog(context, { _, hour, minute ->
+                                        val updated = Calendar.getInstance().apply {
+                                            timeInMillis = selectedAt
+                                            set(Calendar.HOUR_OF_DAY, hour)
+                                            set(Calendar.MINUTE, minute)
+                                            set(Calendar.SECOND, 0)
+                                            set(Calendar.MILLISECOND, 0)
+                                        }
+                                        selectedAt = updated.timeInMillis
+                                        error = null
+                                    }, calendar.get(Calendar.HOUR_OF_DAY), calendar.get(Calendar.MINUTE), false).show()
+                                },
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(13.dp)
+                            ) { Text("Choose time", fontSize = 12.sp) }
+                        }
+                    }
+                }
+
+                Card(shape = sectionShape, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), border = androidx.compose.foundation.BorderStroke(1.dp, CardBorder), elevation = CardDefaults.cardElevation(0.dp)) {
+                    Column(modifier = Modifier.fillMaxWidth().padding(13.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                        Text("ALARM DETAILS", color = Muted, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.sp)
+                        OutlinedTextField(
+                            value = label,
+                            onValueChange = { label = it.take(60) },
+                            label = { Text("Alarm name (optional)") },
+                            placeholder = { Text("e.g. Morning routine") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(14.dp)
                         )
-                    }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                    OutlinedButton(
-                        onClick = {
-                            val calendar = Calendar.getInstance().apply { timeInMillis = selectedAt }
-                            DatePickerDialog(
-                                context,
-                                { _, year, month, day ->
-                                    val updated = Calendar.getInstance().apply {
-                                        timeInMillis = selectedAt
-                                        set(Calendar.YEAR, year)
-                                        set(Calendar.MONTH, month)
-                                        set(Calendar.DAY_OF_MONTH, day)
-                                    }
-                                    selectedAt = updated.timeInMillis
-                                },
-                                calendar.get(Calendar.YEAR),
-                                calendar.get(Calendar.MONTH),
-                                calendar.get(Calendar.DAY_OF_MONTH)
-                            ).show()
-                        },
-                        modifier = Modifier.weight(1f)
-                    ) { Text("DATE\n$dateText", fontSize = 11.sp) }
-                    OutlinedButton(
-                        onClick = {
-                            val calendar = Calendar.getInstance().apply { timeInMillis = selectedAt }
-                            TimePickerDialog(
-                                context,
-                                { _, hour, minute ->
-                                    val updated = Calendar.getInstance().apply {
-                                        timeInMillis = selectedAt
-                                        set(Calendar.HOUR_OF_DAY, hour)
-                                        set(Calendar.MINUTE, minute)
-                                        set(Calendar.SECOND, 0)
-                                        set(Calendar.MILLISECOND, 0)
-                                    }
-                                    selectedAt = updated.timeInMillis
-                                },
-                                calendar.get(Calendar.HOUR_OF_DAY),
-                                calendar.get(Calendar.MINUTE),
-                                false
-                            ).show()
-                        },
-                        modifier = Modifier.weight(1f)
-                    ) { Text("TIME\n$timeText", fontSize = 11.sp) }
-                }
-                Text("ALARM SOUND", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                OutlinedButton(onClick = {
-                    onPickRingtone()
-                }, modifier = Modifier.fillMaxWidth()) {
-                    Text(if (ringtoneUri == null) "♫  System default alarm sound" else "♫  Custom ringtone selected")
-                }
-                Text("VIBRATION", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                    Text(if (vibrationEnabled) "Vibration on" else "Vibration off", modifier = Modifier.weight(1f), color = Ink)
-                    Switch(checked = vibrationEnabled, onCheckedChange = { vibrationEnabled = it })
-                }
-                Text("REPEAT", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf("NONE", "DAILY", "WEEKLY").forEach { option ->
-                            FilterChip(
-                                selected = repeatType == option,
-                                onClick = { repeatType = option },
-                                label = { Text(option.lowercase().replaceFirstChar { it.uppercase() }, fontSize = 11.sp) }
-                            )
+                        OutlinedTextField(
+                            value = category,
+                            onValueChange = { category = it.take(24) },
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true,
+                            label = { Text("Category") },
+                            placeholder = { Text("e.g. Fitness, Family, Projects") },
+                            shape = RoundedCornerShape(14.dp)
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.fillMaxWidth()) {
+                            listOf("Work", "Study", "Personal").forEach { option ->
+                                FilterChip(selected = category.equals(option, ignoreCase = true), onClick = { category = option }, label = { Text(option, fontSize = 10.sp) })
+                            }
                         }
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf("MONTHLY", "YEARLY").forEach { option ->
-                            FilterChip(
-                                selected = repeatType == option,
-                                onClick = { repeatType = option },
-                                label = { Text(option.lowercase().replaceFirstChar { it.uppercase() }, fontSize = 11.sp) }
+                }
+
+                Card(shape = sectionShape, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), border = androidx.compose.foundation.BorderStroke(1.dp, CardBorder), elevation = CardDefaults.cardElevation(0.dp)) {
+                    Column(modifier = Modifier.fillMaxWidth().padding(13.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                        Text("REPEAT SCHEDULE", color = Muted, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.sp)
+                        listOf("NONE", "DAILY", "WEEKLY", "MONTHLY", "YEARLY").chunked(3).forEach { options ->
+                            Row(horizontalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.fillMaxWidth()) {
+                                options.forEach { option ->
+                                    FilterChip(
+                                        selected = repeatType == option,
+                                        onClick = { repeatType = option },
+                                        label = { Text(option.lowercase().replaceFirstChar { it.uppercase() }, fontSize = 10.sp) }
+                                    )
+                                }
+                            }
+                        }
+                        if (repeatType == "DAILY" || repeatType == "WEEKLY") {
+                            Text(if (repeatType == "DAILY") "Repeat every (days)" else "Repeat every (weeks)", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                                (1..4).forEach { interval ->
+                                    FilterChip(selected = repeatInterval == interval, onClick = { repeatInterval = interval }, label = { Text(if (interval == 1) "Every" else "$interval", fontSize = 11.sp) })
+                                }
+                            }
+                        }
+                        if (repeatType == "WEEKLY") {
+                            Text("Repeat on", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                            Row(horizontalArrangement = Arrangement.spacedBy(3.dp), modifier = Modifier.fillMaxWidth()) {
+                                weekdayOptions.forEach { (key, shortLabel) ->
+                                    FilterChip(
+                                        selected = key in selectedDays,
+                                        onClick = { selectedDays = if (key in selectedDays) selectedDays - key else selectedDays + key },
+                                        label = { Text(shortLabel, fontSize = 10.sp) }
+                                    )
+                                }
+                            }
+                            Text(
+                                if (selectedDays.isEmpty()) "Select at least one day." else "Repeats: " + weekdayOptions.filter { it.first in selectedDays }.joinToString(", ") { it.first.lowercase().replaceFirstChar { ch -> ch.uppercase() } },
+                                color = if (selectedDays.isEmpty()) MaterialTheme.colorScheme.error else Muted,
+                                fontSize = 11.sp
                             )
                         }
                     }
                 }
-                if (repeatType == "DAILY" || repeatType == "WEEKLY") {
-                    Text(if (repeatType == "DAILY") "REPEAT EVERY (DAYS)" else "REPEAT EVERY (WEEKS)", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-                        (1..4).forEach { interval ->
-                            FilterChip(selected = repeatInterval == interval, onClick = { repeatInterval = interval }, label = { Text(if (interval == 1) "Every" else "Every $interval", fontSize = 11.sp) })
+
+                Card(shape = sectionShape, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), border = androidx.compose.foundation.BorderStroke(1.dp, CardBorder), elevation = CardDefaults.cardElevation(0.dp)) {
+                    Column(modifier = Modifier.fillMaxWidth().padding(13.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("SOUND & FEEDBACK", color = Muted, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.sp)
+                        OutlinedButton(onClick = onPickRingtone, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(13.dp)) {
+                            Text(if (ringtoneUri == null) "♫  System default alarm sound" else "♫  Custom ringtone selected", fontSize = 12.sp)
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text("Vibration", color = Ink, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                                Text(if (vibrationEnabled) "Enabled for this alarm" else "Disabled for this alarm", color = Muted, fontSize = 11.sp)
+                            }
+                            Switch(checked = vibrationEnabled, onCheckedChange = { vibrationEnabled = it })
                         }
                     }
                 }
-                if (repeatType == "WEEKLY") {
-                    Text("REPEAT ON", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
-                        weekdayOptions.forEach { (key, shortLabel) ->
-                            FilterChip(
-                                selected = key in selectedDays,
-                                onClick = { selectedDays = if (key in selectedDays) selectedDays - key else selectedDays + key },
-                                label = { Text(shortLabel, fontSize = 11.sp) }
-                            )
-                        }
+
+                if (error != null) {
+                    Surface(color = Color(0xFFFFEEEE), shape = RoundedCornerShape(12.dp)) {
+                        Text(error!!, color = MaterialTheme.colorScheme.error, fontSize = 12.sp, modifier = Modifier.padding(11.dp))
                     }
-                    Text(
-                        if (selectedDays.isEmpty()) "Select at least one day." else "Repeats: " + weekdayOptions.filter { it.first in selectedDays }.joinToString(", ") { it.first.lowercase().replaceFirstChar { c -> c.uppercase() } },
-                        color = if (selectedDays.isEmpty()) MaterialTheme.colorScheme.error else Muted,
-                        fontSize = 11.sp
-                    )
                 }
-                if (error != null) Text(error!!, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
             }
         },
         confirmButton = {
@@ -1295,9 +1321,11 @@ private fun CreateAlarmDialog(
                     else if (category.isBlank()) error = "Enter a category name."
                     else onSave(label.trim(), selectedAt, repeatType, selectedDays.sorted().joinToString(","), repeatInterval, ringtoneUri, vibrationEnabled, category.trim())
                 },
-                shape = RoundedCornerShape(12.dp)
-            ) { Text(if (initialAlarm == null) "Save alarm" else "Update alarm") }
+                shape = RoundedCornerShape(14.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = Accent),
+                modifier = Modifier.height(48.dp)
+            ) { Text(if (initialAlarm == null) "Save alarm" else "Update alarm", fontWeight = FontWeight.Bold) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel", color = Muted) } }
     )
 }
