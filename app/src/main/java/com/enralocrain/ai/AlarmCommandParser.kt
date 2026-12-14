@@ -58,7 +58,7 @@ object AlarmCommandParser {
             val unit = match.groupValues[2]
             val factor = when {
                 unit.startsWith("min") -> 60_000L
-                unit.startsWith("hour") -> 3_600_000L
+                unit.startsWith("hour") || unit.startsWith("ghan") -> 3_600_000L
                 else -> 86_400_000L
             }
             val at = runCatching { Math.addExact(now, Math.multiplyExact(amount, factor)) }.getOrNull() ?: return null
@@ -71,8 +71,14 @@ object AlarmCommandParser {
         val minute = timeMatch.groupValues[2].toIntOrNull() ?: 0
         val meridiem = timeMatch.groupValues[3]
         if (hour !in 0..23 || minute !in 0..59) return null
-        if (meridiem == "pm" && hour in 1..11) hour += 12
-        if (meridiem == "am" && hour == 12) hour = 0
+        val afternoon = listOf("dopahar", "dupehar", "shaam", "sham", "evening").any(input::contains)
+        val night = listOf("raat", "night").any(input::contains)
+        when {
+            meridiem == "pm" && hour in 1..11 -> hour += 12
+            meridiem == "am" && hour == 12 -> hour = 0
+            meridiem.isBlank() && hour in 1..11 && (afternoon || night) -> hour += 12
+            meridiem.isBlank() && hour == 12 && night -> hour = 0
+        }
 
         val hasExplicitDate = input.contains("tomorrow") || input.contains("kal") ||
             input.contains("day after tomorrow") || input.contains("parson")
