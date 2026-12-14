@@ -72,6 +72,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.runtime.DisposableEffect
 import com.enralocrain.ai.AiAssistantActivity
 import com.enralocrain.alarm.AlarmScheduler
 import com.enralocrain.alarm.RecurrenceCalculator
@@ -882,6 +884,9 @@ private fun AlarmHome() {
 
     if (showHistoryDialog) {
         AlertDialog(
+            modifier = Modifier.fillMaxSize(),
+            properties = DialogProperties(usePlatformDefaultWidth = false),
+            shape = RoundedCornerShape(0.dp),
             onDismissRequest = { showHistoryDialog = false; selectedTab = "Home" },
             title = { Text("Alarm History", color = Ink, fontWeight = FontWeight.Bold) },
             text = {
@@ -916,6 +921,9 @@ private fun AlarmHome() {
 
     if (showSettingsDialog) {
         AlertDialog(
+            modifier = Modifier.fillMaxSize(),
+            properties = DialogProperties(usePlatformDefaultWidth = false),
+            shape = RoundedCornerShape(0.dp),
             onDismissRequest = { showSettingsDialog = false; selectedTab = "Home" },
             title = { Text("Settings", color = Ink, fontWeight = FontWeight.Bold) },
             text = {
@@ -1274,6 +1282,12 @@ private fun CreateAlarmDialog(
     onPickRingtone: () -> Unit
 ) {
     val context = LocalContext.current
+    val previewUri = ringtoneUri?.let(Uri::parse) ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+    val previewRingtone = remember(ringtoneUri) { previewUri?.let { RingtoneManager.getRingtone(context, it) } }
+    var previewingRingtone by remember(ringtoneUri) { mutableStateOf(false) }
+    DisposableEffect(previewRingtone) {
+        onDispose { previewRingtone?.stop() }
+    }
     var label by remember(initialAlarm?.id) { mutableStateOf(initialAlarm?.label.orEmpty()) }
     var repeatType by remember(initialAlarm?.id) { mutableStateOf(initialAlarm?.repeatType ?: "NONE") }
     var repeatInterval by remember(initialAlarm?.id) { mutableStateOf(initialAlarm?.repeatInterval?.coerceIn(1, 4) ?: 1) }
@@ -1443,6 +1457,19 @@ private fun CreateAlarmDialog(
                         Text("SOUND & FEEDBACK", color = Muted, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.sp)
                         OutlinedButton(onClick = onPickRingtone, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(13.dp)) {
                             Text(if (ringtoneUri == null) "♫  System default alarm sound" else "♫  Custom ringtone selected", fontSize = 12.sp)
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                previewRingtone?.let { ringtone ->
+                                    if (previewingRingtone) ringtone.stop() else ringtone.play()
+                                    previewingRingtone = !previewingRingtone
+                                }
+                            },
+                            enabled = previewRingtone != null,
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(13.dp)
+                        ) {
+                            Text(if (previewingRingtone) "Stop preview" else "▶  Preview alarm sound", fontSize = 12.sp)
                         }
                         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
