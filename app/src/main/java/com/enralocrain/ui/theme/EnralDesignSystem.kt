@@ -19,13 +19,28 @@ import kotlinx.coroutines.delay
 import java.util.Locale
 
 private val EnralNavy = Color(0xFF14233D)
-private val EnralBlue = Color(0xFF536DFE)
 private val EnralLight = Color(0xFFF4F7FD)
 
-private val EnralLightColors = lightColorScheme(
-    primary = EnralBlue,
+private fun accentColor(name: String): Color = when (name.lowercase(Locale.ROOT)) {
+    "violet" -> Color(0xFF7655D9)
+    "teal" -> Color(0xFF087F8C)
+    "rose" -> Color(0xFFC04470)
+    "amber" -> Color(0xFFB66A08)
+    else -> Color(0xFF536DFE)
+}
+
+private fun darkAccentColor(name: String): Color = when (name.lowercase(Locale.ROOT)) {
+    "violet" -> Color(0xFFC2B2FF)
+    "teal" -> Color(0xFF83DDE3)
+    "rose" -> Color(0xFFFFB1CA)
+    "amber" -> Color(0xFFFFC77D)
+    else -> Color(0xFF9EADFF)
+}
+
+private fun lightColors(accent: Color) = lightColorScheme(
+    primary = accent,
     onPrimary = Color.White,
-    primaryContainer = Color(0xFFE5EAFF),
+    primaryContainer = accent.copy(alpha = 0.14f),
     onPrimaryContainer = EnralNavy,
     secondary = Color(0xFF536985),
     background = EnralLight,
@@ -37,11 +52,11 @@ private val EnralLightColors = lightColorScheme(
     error = Color(0xFFBA3548)
 )
 
-private val EnralDarkColors = darkColorScheme(
-    primary = Color(0xFF9EADFF),
+private fun darkColors(accent: Color) = darkColorScheme(
+    primary = accent,
     onPrimary = Color(0xFF17244A),
-    primaryContainer = Color(0xFF344A9A),
-    onPrimaryContainer = Color(0xFFE2E7FF),
+    primaryContainer = accent.copy(alpha = 0.30f),
+    onPrimaryContainer = Color(0xFFE9E8FF),
     secondary = Color(0xFFB7C8E8),
     background = Color(0xFF0D1524),
     onBackground = Color(0xFFE8EDF8),
@@ -52,14 +67,16 @@ private val EnralDarkColors = darkColorScheme(
     error = Color(0xFFFFB4AB)
 )
 
-/** Shared ENRAL OCRAIN Material 3 theme. */
+/** Shared ENRAL OCRAIN Material 3 theme with a persistent user-selected accent. */
 @Composable
 fun EnralTheme(
     darkTheme: Boolean = false,
+    accentName: String = "Blue",
     content: @Composable () -> Unit
 ) {
+    val accent = if (darkTheme) darkAccentColor(accentName) else accentColor(accentName)
     MaterialTheme(
-        colorScheme = if (darkTheme) EnralDarkColors else EnralLightColors,
+        colorScheme = if (darkTheme) darkColors(accent) else lightColors(accent),
         typography = Typography(),
         content = content
     )
