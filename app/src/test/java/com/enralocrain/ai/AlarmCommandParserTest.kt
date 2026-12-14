@@ -74,6 +74,33 @@ class AlarmCommandParserTest {
     }
 
     @Test
+    fun infersSchoolAsStudyCategory() {
+        val now = timestamp(2026, Calendar.DECEMBER, 13, 8)
+        val result = AlarmCommandParser.parse("kal school 7 baje", now)
+        assertNotNull(result)
+        assertEquals("Study reminder", result!!.label)
+        assertEquals("Study", result.category)
+    }
+
+    @Test
+    fun infersMeetingAsWorkCategory() {
+        val now = timestamp(2026, Calendar.DECEMBER, 13, 8)
+        val result = AlarmCommandParser.parse("meeting at 10 am", now)
+        assertNotNull(result)
+        assertEquals("Work reminder", result!!.label)
+        assertEquals("Work", result.category)
+    }
+
+    @Test
+    fun keepsStudyIntentForRelativeReminder() {
+        val now = timestamp(2026, Calendar.DECEMBER, 13)
+        val result = AlarmCommandParser.parse("parhai 20 minutes baad", now)
+        assertNotNull(result)
+        assertEquals("Study reminder", result!!.label)
+        assertEquals("Study", result.category)
+    }
+
+    @Test
     fun understandsAlarmListCommand() {
         assertEquals(AssistantAction.LIST, AlarmAssistantEngine.understand("mere alarms dikhao")?.action)
     }
