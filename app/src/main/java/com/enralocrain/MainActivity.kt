@@ -612,7 +612,7 @@ private fun AlarmHome() {
                     Text("Your schedule", color = Ink, fontSize = 21.sp, fontWeight = FontWeight.ExtraBold)
                     Text("${alarms.size} alarms  •  ${alarms.count { it.enabled }} active  •  ${alarms.count { !it.enabled }} paused", color = Muted, fontSize = 12.sp)
                 }
-                TextButton(onClick = { selectedFilter = "All" }) { Text("Reset filter", color = Accent) }
+                TextButton(onClick = { selectedFilter = "All"; selectedCategory = "All"; alarmSearch = ""; alarmSort = "Soonest" }) { Text("Reset all", color = Accent) }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                 OutlinedButton(onClick = { setAllAlarmsEnabled(true) }, modifier = Modifier.weight(1f)) { Text("Enable all", fontSize = 11.sp) }
@@ -636,9 +636,13 @@ private fun AlarmHome() {
                 placeholder = { Text("Name, category or repeat type") },
                 shape = RoundedCornerShape(14.dp)
             )
-            Text("SORT BY", color = Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf("Soonest", "Latest", "Name A–Z", "Category", "Oldest").forEach { option ->
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                Text("SORT BY", color = Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.weight(1f))
+                Text("${sortedAlarms.size} shown", color = Muted, fontSize = 10.sp)
+            }
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                items(listOf("Soonest", "Latest", "Name A–Z", "Category", "Oldest"), key = { it }) { option ->
                     FilterChip(selected = alarmSort == option, onClick = { alarmSort = option }, label = { Text(option, fontSize = 11.sp) })
                 }
             }
