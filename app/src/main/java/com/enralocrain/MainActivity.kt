@@ -74,6 +74,8 @@ import com.enralocrain.data.AlarmEntity
 import com.enralocrain.data.AlarmBackup
 import com.enralocrain.data.GoogleDriveBackup
 import com.enralocrain.widget.UpcomingAlarmWidgetProvider
+import com.enralocrain.ui.theme.EnralTheme
+import com.enralocrain.ui.theme.NextAlarmCountdown
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -93,7 +95,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
-            MaterialTheme {
+            EnralTheme {
                 Surface(modifier = Modifier.fillMaxSize(), color = Page) {
                     AlarmHome()
                 }
@@ -512,6 +514,10 @@ private fun AlarmHome() {
                             color = Color(0xFFD0D7E8), fontSize = 14.sp
                         )
                         Text(nextAlarm.label.ifBlank { "Alarm" }, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                        NextAlarmCountdown(
+                            triggerAtMillis = nextAlarm.triggerAtMillis,
+                            modifier = Modifier.padding(top = 3.dp)
+                        )
                     }
                     Spacer(Modifier.height(2.dp))
                     Button(
