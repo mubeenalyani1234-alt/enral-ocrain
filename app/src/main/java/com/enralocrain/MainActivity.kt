@@ -958,7 +958,14 @@ private fun QuickSetButton(label: String, modifier: Modifier = Modifier, onClick
 }
 
 @Composable
-private fun AlarmCard(alarm: AlarmEntity, onToggle: (Boolean) -> Unit, onDuplicate: () -> Unit, onSkipNext: () -> Unit, onEdit: () -> Unit, onDelete: () -> Unit) {
+private fun AlarmCard(
+    alarm: AlarmEntity,
+    onToggle: (Boolean) -> Unit,
+    onDuplicate: () -> Unit,
+    onSkipNext: () -> Unit,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit
+) {
     val dateText = remember(alarm.triggerAtMillis) {
         SimpleDateFormat("EEE, d MMM yyyy", Locale.getDefault()).format(Date(alarm.triggerAtMillis))
     }
@@ -968,48 +975,120 @@ private fun AlarmCard(alarm: AlarmEntity, onToggle: (Boolean) -> Unit, onDuplica
     val amPm = remember(alarm.triggerAtMillis) {
         SimpleDateFormat("a", Locale.getDefault()).format(Date(alarm.triggerAtMillis))
     }
+    val repeatLabel = remember(alarm.repeatType, alarm.repeatDays, alarm.repeatInterval) {
+        when (alarm.repeatType) {
+            "WEEKLY" -> {
+                val days = alarm.repeatDays.split(",").filter { it.isNotBlank() }
+                if (days.isEmpty()) "Weekly" else days.joinToString(" · ")
+            }
+            "DAILY" -> if (alarm.repeatInterval > 1) "Every ${alarm.repeatInterval} days" else "Daily"
+            "NONE" -> "One time"
+            else -> alarm.repeatType.lowercase().replaceFirstChar { it.uppercase() }
+        }
+    }
     Card(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(23.dp),
-        colors = CardDefaults.cardColors(containerColor = Color.White),
-        border = androidx.compose.foundation.BorderStroke(1.dp, if (alarm.enabled) Color(0xFFE1E8FA) else CardBorder),
+        shape = RoundedCornerShape(24.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = androidx.compose.foundation.BorderStroke(
+            1.dp,
+            if (alarm.enabled) Color(0xFFDCE5FA) else CardBorder
+        ),
         elevation = CardDefaults.cardElevation(defaultElevation = if (alarm.enabled) 2.dp else 0.dp)
     ) {
-        Column(modifier = Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(17.dp),
+            verticalArrangement = Arrangement.spacedBy(13.dp)
+        ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(modifier = Modifier.weight(1f)) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(timeText, color = if (alarm.enabled) Ink else Muted, fontSize = 32.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.8).sp)
-                        Text(amPm, color = Muted, fontSize = 12.sp, modifier = Modifier.padding(bottom = 5.dp))
+                        Text(
+                            timeText,
+                            color = if (alarm.enabled) Ink else Muted,
+                            fontSize = 36.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            letterSpacing = (-1.1).sp
+                        )
+                        Text(amPm, color = Muted, fontSize = 12.sp, modifier = Modifier.padding(bottom = 7.dp))
                     }
-                    Text(alarm.label.ifBlank { "Alarm" }, color = Ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        alarm.label.ifBlank { "Alarm" },
+                        color = MaterialTheme.colorScheme.onSurface,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1
+                    )
                     Text("◷  $dateText", color = Muted, fontSize = 11.sp)
                 }
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Switch(checked = alarm.enabled, onCheckedChange = onToggle, modifier = Modifier.size(52.dp))
-                    Text(if (alarm.enabled) "ON" else "OFF", color = if (alarm.enabled) Accent else Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                    Switch(checked = alarm.enabled, onCheckedChange = onToggle)
+                    Surface(
+                        color = if (alarm.enabled) Color(0xFFE6F6EE) else Color(0xFFF0F2F6),
+                        shape = RoundedCornerShape(50)
+                    ) {
+                        Text(
+                            if (alarm.enabled) "ACTIVE" else "PAUSED",
+                            color = if (alarm.enabled) Color(0xFF23834A) else Muted,
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                        )
+                    }
                 }
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Surface(color = PaleBlue, shape = RoundedCornerShape(8.dp)) {
+            androidx.compose.material3.HorizontalDivider(color = CardBorder)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Surface(color = PaleBlue, shape = RoundedCornerShape(9.dp)) {
                     Text(
-                        alarm.category,
-                        color = Ink, fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
+                        alarm.category.ifBlank { "Personal" },
+                        color = Ink,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp)
                     )
                 }
-                Surface(color = PaleBlue, shape = RoundedCornerShape(8.dp)) {
+                Surface(color = Color(0xFFF0F2FF), shape = RoundedCornerShape(9.dp)) {
                     Text(
-                        alarm.repeatType.lowercase().replaceFirstChar { it.uppercase() },
-                        color = Accent, fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                        repeatLabel,
+                        color = Accent,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp)
                     )
                 }
                 Spacer(Modifier.weight(1f))
-                TextButton(onClick = onDuplicate) { Text("Copy", color = Accent) }
-                if (alarm.repeatType != "NONE" && alarm.enabled) TextButton(onClick = onSkipNext) { Text("Skip next", color = Accent) }
-                TextButton(onClick = onEdit) { Text("Edit", color = Accent) }
-                TextButton(onClick = onDelete) { Text("Delete", color = Color(0xFFCF5260)) }
+                Text(
+                    if (alarm.vibrationEnabled) "VIB ON" else "VIB OFF",
+                    color = Muted,
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                TextButton(onClick = onDuplicate, modifier = Modifier.weight(1f)) {
+                    Text("Copy", color = Accent, fontSize = 12.sp)
+                }
+                if (alarm.repeatType != "NONE" && alarm.enabled) {
+                    TextButton(onClick = onSkipNext, modifier = Modifier.weight(1f)) {
+                        Text("Skip next", color = Accent, fontSize = 12.sp)
+                    }
+                } else {
+                    Spacer(Modifier.weight(1f))
+                }
+                TextButton(onClick = onEdit, modifier = Modifier.weight(1f)) {
+                    Text("Edit", color = Accent, fontSize = 12.sp)
+                }
+                TextButton(onClick = onDelete, modifier = Modifier.weight(1f)) {
+                    Text("Delete", color = Color(0xFFCF5260), fontSize = 12.sp)
+                }
             }
         }
     }
