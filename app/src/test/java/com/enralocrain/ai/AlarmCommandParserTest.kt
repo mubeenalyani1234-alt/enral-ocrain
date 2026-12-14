@@ -30,6 +30,30 @@ class AlarmCommandParserTest {
     }
 
     @Test
+    fun parsesRomanUrduHoursBaad() {
+        val now = timestamp(2026, Calendar.DECEMBER, 13)
+        val result = AlarmCommandParser.parse("2 ghantay baad", now)
+        assertNotNull(result)
+        assertEquals(now + 2 * 3_600_000L, result!!.triggerAtMillis)
+    }
+
+    @Test
+    fun parsesEveningAsTwentyFourHourTime() {
+        val now = timestamp(2026, Calendar.DECEMBER, 13, 8)
+        val result = AlarmCommandParser.parse("aaj shaam 7 baje", now)
+        assertNotNull(result)
+        assertEquals(timestamp(2026, Calendar.DECEMBER, 13, 19), result!!.triggerAtMillis)
+    }
+
+    @Test
+    fun parsesNightTwelveAsMidnight() {
+        val now = timestamp(2026, Calendar.DECEMBER, 13, 8)
+        val result = AlarmCommandParser.parse("raat 12 baje", now)
+        assertNotNull(result)
+        assertEquals(timestamp(2026, Calendar.DECEMBER, 14, 0), result!!.triggerAtMillis)
+    }
+
+    @Test
     fun parsesTomorrowMorning() {
         val now = timestamp(2026, Calendar.DECEMBER, 13, 20)
         val result = AlarmCommandParser.parse("kal subah 6 baje", now)
