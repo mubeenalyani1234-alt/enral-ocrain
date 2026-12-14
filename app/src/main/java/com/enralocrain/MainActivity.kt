@@ -949,11 +949,30 @@ private fun DashboardStatCard(title: String, value: String, subtitle: String, mo
 
 @Composable
 private fun QuickSetButton(label: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    OutlinedButton(onClick = onClick, modifier = modifier.height(48.dp), shape = RoundedCornerShape(15.dp),
-        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFDCE3F5)),
-        colors = ButtonDefaults.outlinedButtonColors(containerColor = Color.White),
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 5.dp, vertical = 4.dp)) {
-        Text(label, color = Accent, fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+    OutlinedButton(
+        onClick = onClick,
+        modifier = modifier.height(54.dp),
+        shape = RoundedCornerShape(16.dp),
+        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFDCE5FA)),
+        colors = ButtonDefaults.outlinedButtonColors(
+            containerColor = Color.White,
+            contentColor = Accent
+        ),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 7.dp, vertical = 5.dp)
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text("◷", color = Accent, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            Text(
+                label,
+                color = Ink,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1
+            )
+        }
     }
 }
 
