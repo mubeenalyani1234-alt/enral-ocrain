@@ -44,6 +44,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -162,6 +163,9 @@ private fun AlarmHome() {
     var maximumSnoozes by remember { mutableStateOf(context.getSharedPreferences("enral_settings", 0).getInt(SnoozeReceiver.KEY_MAX_SNOOZES, SnoozeReceiver.DEFAULT_MAX_SNOOZES).coerceIn(1, 10).toFloat()) }
     var selectedTab by remember { mutableStateOf("Home") }
     var pendingBulkEnabled by remember { mutableStateOf<Boolean?>(null) }
+    var selectedAlarmIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
+    var pendingSelectedEnabled by remember { mutableStateOf<Boolean?>(null) }
+    var showSelectedDeleteConfirm by remember { mutableStateOf(false) }
     var selectedFilter by remember { mutableStateOf("All") }
     var selectedCategory by remember { mutableStateOf("All") }
     var alarmSearch by remember { mutableStateOf("") }
@@ -383,6 +387,37 @@ private fun AlarmHome() {
             }
             UpcomingAlarmWidgetProvider.refresh(context)
             Toast.makeText(context, if (enabled) "All alarms enabled" else "All alarms paused", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    fun setSelectedAlarmsEnabled(enabled: Boolean) {
+        val targets = alarms.filter { it.id in selectedAlarmIds }
+        scope.launch {
+            withContext(Dispatchers.IO) {
+                targets.forEach { alarm ->
+                    dao.setEnabled(alarm.id, enabled)
+                    if (enabled) scheduler.schedule(alarm.copy(enabled = true)) else scheduler.cancel(alarm.id)
+                }
+            }
+            selectedAlarmIds = emptySet()
+            UpcomingAlarmWidgetProvider.refresh(context)
+            Toast.makeText(context, if (enabled) "Selected alarms enabled" else "Selected alarms paused", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    fun deleteSelectedAlarms() {
+        val targets = alarms.filter { it.id in selectedAlarmIds }
+        scope.launch {
+            withContext(Dispatchers.IO) {
+                targets.forEach { alarm ->
+                    scheduler.cancel(alarm.id)
+                    dao.delete(alarm.id)
+                }
+            }
+            selectedAlarmIds = emptySet()
+            showSelectedDeleteConfirm = false
+            UpcomingAlarmWidgetProvider.refresh(context)
+            Toast.makeText(context, "${targets.size} alarm(s) deleted", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -619,6 +654,21 @@ private fun AlarmHome() {
                 OutlinedButton(onClick = { pendingBulkEnabled = true }, modifier = Modifier.weight(1f)) { Text("Enable all", fontSize = 11.sp) }
                 OutlinedButton(onClick = { pendingBulkEnabled = false }, modifier = Modifier.weight(1f)) { Text("Pause all", fontSize = 11.sp) }
             }
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                Text(if (selectedAlarmIds.isEmpty()) "Select alarms for bulk actions" else "${selectedAlarmIds.size} selected", color = if (selectedAlarmIds.isEmpty()) Muted else Accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                TextButton(onClick = {
+                    selectedAlarmIds = if (selectedAlarmIds.size == sortedAlarms.size) emptySet() else sortedAlarms.map { it.id }.toSet()
+                }, enabled = sortedAlarms.isNotEmpty()) {
+                    Text(if (sortedAlarms.isNotEmpty() && selectedAlarmIds.size == sortedAlarms.size) "Clear" else "Select all", color = Accent)
+                }
+            }
+            if (selectedAlarmIds.isNotEmpty()) {
+                Row(horizontalArrangement = Arrangement.spacedBy(7.dp), modifier = Modifier.fillMaxWidth()) {
+                    OutlinedButton(onClick = { pendingSelectedEnabled = true }, modifier = Modifier.weight(1f)) { Text("Enable selected", fontSize = 10.sp) }
+                    OutlinedButton(onClick = { pendingSelectedEnabled = false }, modifier = Modifier.weight(1f)) { Text("Pause selected", fontSize = 10.sp) }
+                    OutlinedButton(onClick = { showSelectedDeleteConfirm = true }, modifier = Modifier.weight(1f)) { Text("Delete", color = Color(0xFFCF5260), fontSize = 10.sp) }
+                }
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf("All", "Active", "Paused").forEach { filter ->
                     FilterChip(
@@ -679,6 +729,8 @@ private fun AlarmHome() {
             items(sortedAlarms, key = { it.id }) { alarm ->
                 AlarmCard(
                     alarm = alarm,
+                    isSelected = alarm.id in selectedAlarmIds,
+                    onSelect = { checked -> selectedAlarmIds = if (checked) selectedAlarmIds + alarm.id else selectedAlarmIds - alarm.id },
                     onToggle = { enabled ->
                         scope.launch {
                             withContext(Dispatchers.IO) { dao.setEnabled(alarm.id, enabled) }
@@ -724,6 +776,31 @@ private fun AlarmHome() {
         NavigationBarItem(selected = selectedTab == "History", onClick = { selectedTab = "History"; showHistoryDialog = true }, icon = { Text("↺", fontSize = 20.sp) }, label = { Text("History") })
         NavigationBarItem(selected = selectedTab == "Settings", onClick = { selectedTab = "Settings"; showSettingsDialog = true }, icon = { Text("⚙", fontSize = 20.sp) }, label = { Text("Settings") })
     }
+    }
+
+    if (pendingSelectedEnabled != null) {
+        val enablingSelected = pendingSelectedEnabled == true
+        AlertDialog(
+            onDismissRequest = { pendingSelectedEnabled = null },
+            title = { Text(if (enablingSelected) "Enable selected alarms?" else "Pause selected alarms?", color = Ink, fontWeight = FontWeight.Bold) },
+            text = { Text("This will affect ${selectedAlarmIds.size} selected alarm(s).", color = Muted) },
+            confirmButton = {
+                Button(onClick = { setSelectedAlarmsEnabled(enablingSelected); pendingSelectedEnabled = null }, colors = ButtonDefaults.buttonColors(containerColor = Accent)) {
+                    Text(if (enablingSelected) "Enable selected" else "Pause selected")
+                }
+            },
+            dismissButton = { TextButton(onClick = { pendingSelectedEnabled = null }) { Text("Cancel", color = Muted) } }
+        )
+    }
+
+    if (showSelectedDeleteConfirm) {
+        AlertDialog(
+            onDismissRequest = { showSelectedDeleteConfirm = false },
+            title = { Text("Delete selected alarms?", color = Ink, fontWeight = FontWeight.Bold) },
+            text = { Text("Permanently delete ${selectedAlarmIds.size} selected alarm(s)? Their scheduled alerts will also be cancelled.", color = Muted) },
+            confirmButton = { Button(onClick = { deleteSelectedAlarms() }, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFCF5260))) { Text("Delete alarms") } },
+            dismissButton = { TextButton(onClick = { showSelectedDeleteConfirm = false }) { Text("Cancel", color = Muted) } }
+        )
     }
 
     if (pendingBulkEnabled != null) {
@@ -1054,7 +1131,9 @@ private fun AlarmCard(
     onDuplicate: () -> Unit,
     onSkipNext: () -> Unit,
     onEdit: () -> Unit,
-    onDelete: () -> Unit
+    onDelete: () -> Unit,
+    isSelected: Boolean,
+    onSelect: (Boolean) -> Unit
 ) {
     val dateText = remember(alarm.triggerAtMillis) {
         SimpleDateFormat("EEE, d MMM yyyy", Locale.getDefault()).format(Date(alarm.triggerAtMillis))
@@ -1091,6 +1170,7 @@ private fun AlarmCard(
             verticalArrangement = Arrangement.spacedBy(13.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(checked = isSelected, onCheckedChange = onSelect)
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(
