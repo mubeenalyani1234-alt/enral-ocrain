@@ -93,20 +93,30 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private val Ink = Color(0xFF17243B)
-private val Muted = Color(0xFF718096)
-private val Accent = Color(0xFF5267E8)
-private val Page = Color(0xFFF5F7FC)
-private val CardBorder = Color(0xFFE8ECF5)
-private val PaleBlue = Color(0xFFE9EDFF)
+private val Ink: Color @Composable get() = MaterialTheme.colorScheme.onSurface
+private val Muted: Color @Composable get() = MaterialTheme.colorScheme.onSurfaceVariant
+private val Accent: Color @Composable get() = MaterialTheme.colorScheme.primary
+private val Page: Color @Composable get() = MaterialTheme.colorScheme.background
+private val CardBorder: Color @Composable get() = MaterialTheme.colorScheme.outlineVariant
+private val PaleBlue: Color @Composable get() = MaterialTheme.colorScheme.primaryContainer
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
-            EnralTheme {
-                Surface(modifier = Modifier.fillMaxSize(), color = Page) {
-                    AlarmHome()
+            val preferences = remember { getSharedPreferences("enral_settings", MODE_PRIVATE) }
+            var darkTheme by remember {
+                mutableStateOf(preferences.getBoolean("dark_theme", false))
+            }
+            EnralTheme(darkTheme = darkTheme) {
+                Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                    AlarmHome(
+                        darkTheme = darkTheme,
+                        onDarkThemeChange = { enabled ->
+                            darkTheme = enabled
+                            preferences.edit().putBoolean("dark_theme", enabled).apply()
+                        }
+                    )
                 }
             }
         }
@@ -114,7 +124,10 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun AlarmHome() {
+private fun AlarmHome(
+    darkTheme: Boolean,
+    onDarkThemeChange: (Boolean) -> Unit
+) {
     val context = LocalContext.current
     val database = remember { AlarmDatabase.getInstance(context) }
     val dao = remember { database.alarmDao() }
@@ -129,6 +142,7 @@ private fun AlarmHome() {
     val scheduler = remember { AlarmScheduler(context) }
     val scope = rememberCoroutineScope()
     var pendingRingtoneUri by remember { mutableStateOf<String?>(null) }
+    var healthRefreshKey by remember { mutableStateOf(0) }
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
         onResult = { healthRefreshKey++ }
@@ -146,7 +160,6 @@ private fun AlarmHome() {
     var showCreateDialog by remember { mutableStateOf(false) }
     var showSettingsDialog by remember { mutableStateOf(false) }
     var showHealthDialog by remember { mutableStateOf(false) }
-    var healthRefreshKey by remember { mutableStateOf(0) }
     val notificationPermissionGranted = remember(healthRefreshKey) {
         Build.VERSION.SDK_INT < 33 || context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
     }
@@ -953,6 +966,15 @@ private fun AlarmHome() {
                     modifier = Modifier.fillMaxWidth().heightIn(max = 520.dp).verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
+                    Text("APPEARANCE", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Dark theme", color = Ink, fontWeight = FontWeight.SemiBold)
+                            Text("Use a darker navy interface throughout the app.", color = Muted, fontSize = 12.sp)
+                        }
+                        Switch(checked = darkTheme, onCheckedChange = onDarkThemeChange)
+                    }
+                    androidx.compose.material3.HorizontalDivider()
                     Text("DEFAULTS FOR NEW ALARMS", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(modifier = Modifier.weight(1f)) {
