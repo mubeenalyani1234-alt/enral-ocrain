@@ -120,6 +120,9 @@ private fun AlarmHome() {
     val dao = remember { database.alarmDao() }
     val historyDao = remember { database.alarmHistoryDao() }
     val alarmHistory by historyDao.observeRecent().collectAsState(initial = emptyList())
+    var historySearch by remember { mutableStateOf("") }
+    var historyEventFilter by remember { mutableStateOf("All") }
+    var confirmClearHistory by remember { mutableStateOf(false) }
     val ringCount by historyDao.observeCount("RING").collectAsState(initial = 0)
     val snoozeCount by historyDao.observeCount("SNOOZE").collectAsState(initial = 0)
     val dismissCount by historyDao.observeCount("DISMISS").collectAsState(initial = 0)
@@ -890,13 +893,34 @@ private fun AlarmHome() {
             onDismissRequest = { showHistoryDialog = false; selectedTab = "Home" },
             title = { Text("Alarm History", color = Ink, fontWeight = FontWeight.Bold) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("Rang: $ringCount   •   Snoozed: $snoozeCount   •   Dismissed: $dismissCount", color = Muted, fontSize = 12.sp)
-                    if (alarmHistory.isEmpty()) {
-                        Text("Abhi tak koi alarm activity record nahi hui.", color = Muted, fontSize = 13.sp)
+                    OutlinedTextField(
+                        value = historySearch,
+                        onValueChange = { historySearch = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        label = { Text("Search alarm history") },
+                        placeholder = { Text("Search by alarm name or event") }
+                    )
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(listOf("All", "RING", "SNOOZE", "DISMISS")) { event ->
+                            FilterChip(
+                                selected = historyEventFilter == event,
+                                onClick = { historyEventFilter = event },
+                                label = { Text(if (event == "All") "All events" else event.lowercase().replaceFirstChar { it.uppercase() }) }
+                            )
+                        }
+                    }
+                    val visibleHistory = alarmHistory.filter { entry ->
+                        (historyEventFilter == "All" || entry.eventType.equals(historyEventFilter, ignoreCase = true)) &&
+                            (historySearch.isBlank() || entry.label.contains(historySearch.trim(), ignoreCase = true) || entry.eventType.contains(historySearch.trim(), ignoreCase = true))
+                    }
+                    if (visibleHistory.isEmpty()) {
+                        Text(if (alarmHistory.isEmpty()) "Abhi tak koi alarm activity record nahi hui." else "No history entries match these filters.", color = Muted, fontSize = 13.sp)
                     } else {
-                        LazyColumn(modifier = Modifier.fillMaxWidth().height(340.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            items(alarmHistory, key = { it.id }) { entry ->
+                        LazyColumn(modifier = Modifier.fillMaxWidth().weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(visibleHistory, key = { it.id }) { entry ->
                                 Column(modifier = Modifier.fillMaxWidth().background(Page, RoundedCornerShape(12.dp)).padding(10.dp)) {
                                     Text(entry.label, color = Ink, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                                     Text(
@@ -912,9 +936,7 @@ private fun AlarmHome() {
             },
             confirmButton = { TextButton(onClick = { showHistoryDialog = false; selectedTab = "Home" }) { Text("Done") } },
             dismissButton = {
-                if (alarmHistory.isNotEmpty()) TextButton(onClick = {
-                    scope.launch { withContext(Dispatchers.IO) { historyDao.clearAll() } }
-                }) { Text("Clear history") }
+                if (alarmHistory.isNotEmpty()) TextButton(onClick = { confirmClearHistory = true }) { Text("Clear history") }
             }
         )
     }
@@ -994,6 +1016,21 @@ private fun AlarmHome() {
                 }
             },
             confirmButton = { TextButton(onClick = { showSettingsDialog = false; selectedTab = "Home" }) { Text("Done") } }
+        )
+    }
+
+    if (confirmClearHistory) {
+        AlertDialog(
+            onDismissRequest = { confirmClearHistory = false },
+            title = { Text("Clear alarm history?") },
+            text = { Text("This permanently removes recorded ring, snooze and dismiss events. Your alarms will not be changed.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmClearHistory = false
+                    scope.launch { withContext(Dispatchers.IO) { historyDao.clearAll() } }
+                }) { Text("Clear history") }
+            },
+            dismissButton = { TextButton(onClick = { confirmClearHistory = false }) { Text("Cancel") } }
         )
     }
 
