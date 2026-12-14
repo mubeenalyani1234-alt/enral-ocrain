@@ -143,6 +143,7 @@ private fun AlarmHome() {
         Build.VERSION.SDK_INT < 34 || notificationManager.canUseFullScreenIntent()
     }
     var showHistoryDialog by remember { mutableStateOf(false) }
+    var showConflictDialog by remember { mutableStateOf(false) }
     var editingAlarm by remember { mutableStateOf<AlarmEntity?>(null) }
     var defaultVibration by remember { mutableStateOf(context.getSharedPreferences("enral_settings", 0).getBoolean("default_vibration", true)) }
     var alarmStartVolume by remember { mutableStateOf(context.getSharedPreferences("enral_settings", 0).getInt("alarm_start_volume_percent", 15).coerceIn(5, 50).toFloat()) }
@@ -337,6 +338,18 @@ private fun AlarmHome() {
     val nextAlarm = alarms.filter {
         it.enabled && it.triggerAtMillis > System.currentTimeMillis()
     }.minByOrNull { it.triggerAtMillis }
+    val upcomingForConflicts = alarms.filter { it.enabled && it.triggerAtMillis > System.currentTimeMillis() }
+        .sortedBy { it.triggerAtMillis }
+    val alarmConflicts = buildList {
+        for (i in upcomingForConflicts.indices) {
+            for (j in i + 1 until upcomingForConflicts.size) {
+                val first = upcomingForConflicts[i]
+                val second = upcomingForConflicts[j]
+                if (second.triggerAtMillis - first.triggerAtMillis <= 5 * 60_000L) add(first to second)
+                else break
+            }
+        }
+    }
 
     fun duplicateAlarm(alarm: AlarmEntity) {
         scope.launch {
@@ -493,6 +506,13 @@ private fun AlarmHome() {
                     ) {
                         Text("+  CREATE NEW ALARM", fontWeight = FontWeight.Bold, modifier = Modifier.padding(vertical = 5.dp))
                     }
+                }
+            }
+        }
+        if (alarmConflicts.isNotEmpty()) {
+            item {
+                OutlinedButton(onClick = { showConflictDialog = true }, modifier = Modifier.fillMaxWidth()) {
+                    Text("⚠  " + alarmConflicts.size + " possible alarm conflict(s) — Review", color = Color(0xFFB36A20))
                 }
             }
         }
@@ -791,6 +811,35 @@ private fun AlarmHome() {
                 }
             },
             confirmButton = { TextButton(onClick = { showSettingsDialog = false }) { Text("Done") } }
+        )
+    }
+
+    if (showConflictDialog) {
+        AlertDialog(
+            onDismissRequest = { showConflictDialog = false },
+            title = { Text("Alarm Conflict Check", color = Ink, fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("These enabled alarms are scheduled within five minutes of each other:")
+                    alarmConflicts.take(20).forEach { pair ->
+                        val first = pair.first
+                        val second = pair.second
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                first.label.ifBlank { "Alarm #" + first.id } + " • " + SimpleDateFormat("EEE, d MMM  h:mm a", Locale.getDefault()).format(Date(first.triggerAtMillis)),
+                                color = Ink, fontWeight = FontWeight.SemiBold, fontSize = 12.sp
+                            )
+                            Text(
+                                "↳ " + second.label.ifBlank { "Alarm #" + second.id } + " • " + SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(second.triggerAtMillis)),
+                                color = Muted, fontSize = 12.sp
+                            )
+                        }
+                    }
+                    if (alarmConflicts.size > 20) Text("Showing first 20 conflicts.", color = Muted, fontSize = 11.sp)
+                    Text("Review the times and edit any alarms that should not overlap.", color = Muted, fontSize = 11.sp)
+                }
+            },
+            confirmButton = { TextButton(onClick = { showConflictDialog = false }) { Text("Done") } }
         )
     }
 
