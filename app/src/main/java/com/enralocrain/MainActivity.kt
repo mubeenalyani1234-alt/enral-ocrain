@@ -60,6 +60,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -84,7 +85,8 @@ import kotlinx.coroutines.withContext
 private val Ink = Color(0xFF17243B)
 private val Muted = Color(0xFF718096)
 private val Accent = Color(0xFF5267E8)
-private val Page = Color(0xFFF4F6FB)
+private val Page = Color(0xFFF5F7FC)
+private val CardBorder = Color(0xFFE8ECF5)
 private val PaleBlue = Color(0xFFE9EDFF)
 
 class MainActivity : ComponentActivity() {
@@ -296,8 +298,7 @@ private fun AlarmHome() {
                                 dao.setEnabled(alarm.id, false)
                                 scheduler.cancel(alarm.id)
                             }
-                        }
-                        else -> {
+                        }                        else -> {
                             dao.setEnabled(alarm.id, false)
                             scheduler.cancel(alarm.id)
                         }
@@ -463,8 +464,8 @@ private fun AlarmHome() {
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("ENRAL OCRAIN", color = Ink, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-                    Text("YOUR TIME. YOUR CONTROL.", color = Muted, fontSize = 11.sp, letterSpacing = 1.5.sp)
+                    Text("ENRAL OCRAIN", color = Ink, fontSize = 23.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 0.4.sp)
+                    Text("TIME, ORGANIZED BEAUTIFULLY.", color = Muted, fontSize = 9.sp, letterSpacing = 1.35.sp, fontWeight = FontWeight.SemiBold)
                 }
                 TextButton(onClick = { showHistoryDialog = true }) { Text("History", color = Accent) }
                 TextButton(onClick = { context.startActivity(Intent(context, AiAssistantActivity::class.java)) }) { Text("✦ AI", color = Accent) }
@@ -479,23 +480,31 @@ private fun AlarmHome() {
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(26.dp),
                 colors = CardDefaults.cardColors(containerColor = Ink),
-                elevation = CardDefaults.cardElevation(defaultElevation = 3.dp)
+                elevation = CardDefaults.cardElevation(defaultElevation = 6.dp)
             ) {
-                Column(modifier = Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("NEXT ALARM", color = Color(0xFFB9C5FF), fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
+                Column(modifier = Modifier.fillMaxWidth()
+                    .background(Brush.linearGradient(listOf(Color(0xFF17243B), Color(0xFF344D83), Color(0xFF5267E8))))
+                    .padding(22.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("✦  YOUR NEXT ALARM", color = Color(0xFFD8DEFF), fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
+                        Spacer(Modifier.weight(1f))
+                        Surface(color = Color(0x33FFFFFF), shape = RoundedCornerShape(50)) {
+                            Text("LIVE SCHEDULE", color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
+                        }
+                    }
                     if (nextAlarm == null) {
                         Text("Nothing scheduled", color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.SemiBold)
                         Text("Set an alarm and keep your day on track.", color = Color(0xFFD0D7E8), fontSize = 13.sp)
                     } else {
                         Text(
                             SimpleDateFormat("h:mm", Locale.getDefault()).format(Date(nextAlarm.triggerAtMillis)),
-                            color = Color.White, fontSize = 42.sp, fontWeight = FontWeight.Bold
+                            color = Color.White, fontSize = 48.sp, fontWeight = FontWeight.ExtraBold
                         )
                         Text(
                             SimpleDateFormat("EEEE, d MMMM", Locale.getDefault()).format(Date(nextAlarm.triggerAtMillis)),
                             color = Color(0xFFD0D7E8), fontSize = 14.sp
                         )
-                        Text(nextAlarm.label.ifBlank { "Alarm" }, color = Color(0xFFB9C5FF), fontSize = 13.sp)
+                        Text(nextAlarm.label.ifBlank { "Alarm" }, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                     }
                     Spacer(Modifier.height(2.dp))
                     Button(
@@ -509,6 +518,13 @@ private fun AlarmHome() {
                 }
             }
         }
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(9.dp), modifier = Modifier.fillMaxWidth()) {
+                DashboardStatCard("TOTAL", alarms.size.toString(), "Saved alarms", Modifier.weight(1f), Color(0xFFEAF0FF))
+                DashboardStatCard("ACTIVE", alarms.count { it.enabled }.toString(), "Running", Modifier.weight(1f), Color(0xFFE8F7F0))
+                DashboardStatCard("PAUSED", alarms.count { !it.enabled }.toString(), "On hold", Modifier.weight(1f), Color(0xFFFFF3E7))
+            }
+        }
         if (alarmConflicts.isNotEmpty()) {
             item {
                 OutlinedButton(onClick = { showConflictDialog = true }, modifier = Modifier.fillMaxWidth()) {
@@ -516,8 +532,7 @@ private fun AlarmHome() {
                 }
             }
         }
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+        item {            Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
                 Text("QUICK SET", color = Ink, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                 Row(horizontalArrangement = Arrangement.spacedBy(9.dp), modifier = Modifier.fillMaxWidth()) {
                     QuickSetButton("In 5 min", Modifier.weight(1f)) {
@@ -553,8 +568,8 @@ private fun AlarmHome() {
         item {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("YOUR ALARMS", color = Ink, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                    Text("${alarms.size} saved  •  ${alarms.count { it.enabled }} active", color = Muted, fontSize = 12.sp)
+                    Text("Your schedule", color = Ink, fontSize = 21.sp, fontWeight = FontWeight.ExtraBold)
+                    Text("${alarms.size} alarms  •  ${alarms.count { it.enabled }} active  •  ${alarms.count { !it.enabled }} paused", color = Muted, fontSize = 12.sp)
                 }
                 TextButton(onClick = { selectedFilter = "All" }) { Text("Reset filter", color = Accent) }
             }
@@ -756,8 +771,7 @@ private fun AlarmHome() {
                         })
                     }
                     Text("Existing alarms keep their own sound and vibration settings.", color = Muted, fontSize = 12.sp)
-                    OutlinedButton(onClick = { showHealthDialog = true }, modifier = Modifier.fillMaxWidth()) {
-                        Text("Alarm Health & Permissions")
+                    OutlinedButton(onClick = { showHealthDialog = true }, modifier = Modifier.fillMaxWidth()) {                        Text("Alarm Health & Permissions")
                     }
                     androidx.compose.material3.HorizontalDivider()
                     Text("GRADUAL ALARM VOLUME", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
@@ -907,14 +921,26 @@ private fun AlarmHome() {
 }
 
 @Composable
+private fun DashboardStatCard(title: String, value: String, subtitle: String, modifier: Modifier = Modifier, tint: Color) {
+    Card(modifier = modifier, shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = Color.White),
+        border = androidx.compose.foundation.BorderStroke(1.dp, CardBorder), elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)) {
+        Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 11.dp, vertical = 13.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Surface(color = tint, shape = RoundedCornerShape(7.dp)) {
+                Text(title, color = Ink, fontSize = 8.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp))
+            }
+            Text(value, color = Ink, fontSize = 23.sp, fontWeight = FontWeight.ExtraBold)
+            Text(subtitle, color = Muted, fontSize = 9.sp, maxLines = 1)
+        }
+    }
+}
+
+@Composable
 private fun QuickSetButton(label: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    OutlinedButton(
-        onClick = onClick,
-        modifier = modifier.height(48.dp),
-        shape = RoundedCornerShape(14.dp),
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 5.dp, vertical = 4.dp)
-    ) {
-        Text(label, color = Accent, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+    OutlinedButton(onClick = onClick, modifier = modifier.height(48.dp), shape = RoundedCornerShape(15.dp),
+        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFDCE3F5)),
+        colors = ButtonDefaults.outlinedButtonColors(containerColor = Color.White),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 5.dp, vertical = 4.dp)) {
+        Text(label, color = Accent, fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1)
     }
 }
 
@@ -931,19 +957,20 @@ private fun AlarmCard(alarm: AlarmEntity, onToggle: (Boolean) -> Unit, onDuplica
     }
     Card(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(23.dp),
         colors = CardDefaults.cardColors(containerColor = Color.White),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+        border = androidx.compose.foundation.BorderStroke(1.dp, if (alarm.enabled) Color(0xFFE1E8FA) else CardBorder),
+        elevation = CardDefaults.cardElevation(defaultElevation = if (alarm.enabled) 2.dp else 0.dp)
     ) {
-        Column(modifier = Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(modifier = Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(modifier = Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(timeText, color = Ink, fontSize = 29.sp, fontWeight = FontWeight.Bold)
+                        Text(timeText, color = if (alarm.enabled) Ink else Muted, fontSize = 32.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.8).sp)
                         Text(amPm, color = Muted, fontSize = 12.sp, modifier = Modifier.padding(bottom = 5.dp))
                     }
                     Text(alarm.label.ifBlank { "Alarm" }, color = Ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                    Text(dateText, color = Muted, fontSize = 12.sp)
+                    Text("◷  $dateText", color = Muted, fontSize = 11.sp)
                 }
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Switch(checked = alarm.enabled, onCheckedChange = onToggle, modifier = Modifier.size(52.dp))
