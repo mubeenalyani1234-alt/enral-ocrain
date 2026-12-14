@@ -362,6 +362,22 @@ private fun AlarmHome() {
         }
     }
 
+    fun skipNextOccurrence(alarm: AlarmEntity) {
+        if (!alarm.enabled || alarm.repeatType == "NONE") return
+        scope.launch {
+            val next = RecurrenceCalculator.nextOccurrence(alarm, alarm.triggerAtMillis)
+            if (next == null) {
+                Toast.makeText(context, "No next occurrence could be calculated", Toast.LENGTH_SHORT).show()
+                return@launch
+            }
+            val updated = alarm.copy(triggerAtMillis = next)
+            withContext(Dispatchers.IO) { dao.upsert(updated) }
+            scheduler.schedule(updated)
+            UpcomingAlarmWidgetProvider.refresh(context)
+            Toast.makeText(context, "Next occurrence skipped", Toast.LENGTH_SHORT).show()
+        }
+    }
+
     fun saveAlarm(label: String, triggerAt: Long, repeatType: String, ringtoneUri: String?, vibrationEnabled: Boolean, repeatDays: String = "", repeatInterval: Int = 1, existingId: Long = 0L, category: String = "Personal") {
         scope.launch {
             val weekdayKeys = mapOf(
@@ -591,6 +607,7 @@ private fun AlarmHome() {
                         }
                     },
                     onDuplicate = { duplicateAlarm(alarm) },
+                    onSkipNext = { skipNextOccurrence(alarm) },
                     onEdit = {
                         editingAlarm = alarm
                         pendingRingtoneUri = alarm.ringtoneUri
@@ -853,7 +870,7 @@ private fun QuickSetButton(label: String, modifier: Modifier = Modifier, onClick
 }
 
 @Composable
-private fun AlarmCard(alarm: AlarmEntity, onToggle: (Boolean) -> Unit, onDuplicate: () -> Unit, onEdit: () -> Unit, onDelete: () -> Unit) {
+private fun AlarmCard(alarm: AlarmEntity, onToggle: (Boolean) -> Unit, onDuplicate: () -> Unit, onSkipNext: () -> Unit, onEdit: () -> Unit, onDelete: () -> Unit) {
     val dateText = remember(alarm.triggerAtMillis) {
         SimpleDateFormat("EEE, d MMM yyyy", Locale.getDefault()).format(Date(alarm.triggerAtMillis))
     }
@@ -901,6 +918,7 @@ private fun AlarmCard(alarm: AlarmEntity, onToggle: (Boolean) -> Unit, onDuplica
                 }
                 Spacer(Modifier.weight(1f))
                 TextButton(onClick = onDuplicate) { Text("Copy", color = Accent) }
+                if (alarm.repeatType != "NONE" && alarm.enabled) TextButton(onClick = onSkipNext) { Text("Skip next", color = Accent) }
                 TextButton(onClick = onEdit) { Text("Edit", color = Accent) }
                 TextButton(onClick = onDelete) { Text("Delete", color = Color(0xFFCF5260)) }
             }
