@@ -542,6 +542,24 @@ private fun AlarmHome() {
                 DashboardStatCard("PAUSED", alarms.count { !it.enabled }.toString(), "On hold", Modifier.weight(1f), Color(0xFFFFF3E7))
             }
         }
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text("ALARM ACTIVITY", color = Ink, fontSize = 15.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.5.sp)
+                        Text("All-time activity recorded on this device", color = Muted, fontSize = 10.sp)
+                    }
+                    TextButton(onClick = { showHistoryDialog = true }) {
+                        Text("View history", color = Accent, fontSize = 11.sp)
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(9.dp), modifier = Modifier.fillMaxWidth()) {
+                    DashboardStatCard("RINGS", ringCount.toString(), "Alarm alerts", Modifier.weight(1f), Color(0xFFEAF0FF))
+                    DashboardStatCard("SNOOZES", snoozeCount.toString(), "Times snoozed", Modifier.weight(1f), Color(0xFFFFF3E7))
+                    DashboardStatCard("DISMISSED", dismissCount.toString(), "Dismiss actions", Modifier.weight(1f), Color(0xFFE8F7F0))
+                }
+            }
+        }
         if (alarmConflicts.isNotEmpty()) {
             item {
                 OutlinedButton(onClick = { showConflictDialog = true }, modifier = Modifier.fillMaxWidth()) {
