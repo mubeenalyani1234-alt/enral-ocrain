@@ -161,6 +161,7 @@ private fun AlarmHome() {
     var defaultSnoozeMinutes by remember { mutableStateOf(context.getSharedPreferences("enral_settings", 0).getInt(SnoozeReceiver.KEY_DEFAULT_SNOOZE_MINUTES, SnoozeReceiver.DEFAULT_SNOOZE_MINUTES).coerceIn(5, 30).toFloat()) }
     var maximumSnoozes by remember { mutableStateOf(context.getSharedPreferences("enral_settings", 0).getInt(SnoozeReceiver.KEY_MAX_SNOOZES, SnoozeReceiver.DEFAULT_MAX_SNOOZES).coerceIn(1, 10).toFloat()) }
     var selectedTab by remember { mutableStateOf("Home") }
+    var pendingBulkEnabled by remember { mutableStateOf<Boolean?>(null) }
     var selectedFilter by remember { mutableStateOf("All") }
     var selectedCategory by remember { mutableStateOf("All") }
     var alarmSearch by remember { mutableStateOf("") }
@@ -615,8 +616,8 @@ private fun AlarmHome() {
                 TextButton(onClick = { selectedFilter = "All"; selectedCategory = "All"; alarmSearch = ""; alarmSort = "Soonest" }) { Text("Reset all", color = Accent) }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                OutlinedButton(onClick = { setAllAlarmsEnabled(true) }, modifier = Modifier.weight(1f)) { Text("Enable all", fontSize = 11.sp) }
-                OutlinedButton(onClick = { setAllAlarmsEnabled(false) }, modifier = Modifier.weight(1f)) { Text("Pause all", fontSize = 11.sp) }
+                OutlinedButton(onClick = { pendingBulkEnabled = true }, modifier = Modifier.weight(1f)) { Text("Enable all", fontSize = 11.sp) }
+                OutlinedButton(onClick = { pendingBulkEnabled = false }, modifier = Modifier.weight(1f)) { Text("Pause all", fontSize = 11.sp) }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf("All", "Active", "Paused").forEach { filter ->
@@ -723,6 +724,33 @@ private fun AlarmHome() {
         NavigationBarItem(selected = selectedTab == "History", onClick = { selectedTab = "History"; showHistoryDialog = true }, icon = { Text("↺", fontSize = 20.sp) }, label = { Text("History") })
         NavigationBarItem(selected = selectedTab == "Settings", onClick = { selectedTab = "Settings"; showSettingsDialog = true }, icon = { Text("⚙", fontSize = 20.sp) }, label = { Text("Settings") })
     }
+    }
+
+    if (pendingBulkEnabled != null) {
+        val enabling = pendingBulkEnabled == true
+        AlertDialog(
+            onDismissRequest = { pendingBulkEnabled = null },
+            title = { Text(if (enabling) "Enable all alarms?" else "Pause all alarms?", color = Ink, fontWeight = FontWeight.Bold) },
+            text = {
+                Text(
+                    if (enabling) "This will turn on all ${alarms.size} saved alarms, including alarms that are currently paused."
+                    else "This will pause all ${alarms.size} saved alarms. You can enable them again at any time.",
+                    color = Muted
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        setAllAlarmsEnabled(enabling)
+                        pendingBulkEnabled = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = Accent)
+                ) { Text(if (enabling) "Enable all" else "Pause all") }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingBulkEnabled = null }) { Text("Cancel", color = Muted) }
+            }
+        )
     }
 
     if (showCreateDialog) {
