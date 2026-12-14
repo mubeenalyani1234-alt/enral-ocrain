@@ -73,7 +73,8 @@ object AlarmCommandParser {
                 else -> 86_400_000L
             }
             val at = runCatching { Math.addExact(now, Math.multiplyExact(amount, factor)) }.getOrNull() ?: return null
-            val (label, category) = labelFor(input)\n            return ParsedAlarmCommand(label, at, repeat, repeatDays, category)
+            val (label, category) = labelFor(input)
+            return ParsedAlarmCommand(label, at, repeat, repeatDays, category)
         }
 
         val timeMatch = Regex("""(?:at\s*)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)?(?:\s*baje)?""").find(input)
