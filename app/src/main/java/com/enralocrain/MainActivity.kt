@@ -46,6 +46,8 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -158,6 +160,7 @@ private fun AlarmHome() {
     var alarmRampDuration by remember { mutableStateOf(context.getSharedPreferences("enral_settings", 0).getInt("alarm_volume_ramp_seconds", 12).coerceIn(5, 60).toFloat()) }
     var defaultSnoozeMinutes by remember { mutableStateOf(context.getSharedPreferences("enral_settings", 0).getInt(SnoozeReceiver.KEY_DEFAULT_SNOOZE_MINUTES, SnoozeReceiver.DEFAULT_SNOOZE_MINUTES).coerceIn(5, 30).toFloat()) }
     var maximumSnoozes by remember { mutableStateOf(context.getSharedPreferences("enral_settings", 0).getInt(SnoozeReceiver.KEY_MAX_SNOOZES, SnoozeReceiver.DEFAULT_MAX_SNOOZES).coerceIn(1, 10).toFloat()) }
+    var selectedTab by remember { mutableStateOf("Home") }
     var selectedFilter by remember { mutableStateOf("All") }
     var selectedCategory by remember { mutableStateOf("All") }
     var alarmSearch by remember { mutableStateOf("") }
@@ -457,13 +460,15 @@ private fun AlarmHome() {
         }
     }
 
+    Box(modifier = Modifier.fillMaxSize()) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = androidx.compose.foundation.layout.PaddingValues(
-            start = 18.dp, top = 22.dp, end = 18.dp, bottom = 28.dp
+            start = 18.dp, top = 22.dp, end = 18.dp, bottom = 104.dp
         ),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
+        if (selectedTab == "Home") {
         item {
             Column(verticalArrangement = Arrangement.spacedBy(9.dp), modifier = Modifier.fillMaxWidth()) {
                 Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -600,6 +605,7 @@ private fun AlarmHome() {
                 }
             }
         }
+        }
         item {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.weight(1f)) {
@@ -703,6 +709,17 @@ private fun AlarmHome() {
             )
         }
     }
+    NavigationBar(
+        modifier = Modifier.align(Alignment.BottomCenter),
+        containerColor = MaterialTheme.colorScheme.surface,
+        tonalElevation = 8.dp
+    ) {
+        NavigationBarItem(selected = selectedTab == "Home", onClick = { selectedTab = "Home" }, icon = { Text("⌂", fontSize = 20.sp) }, label = { Text("Home") })
+        NavigationBarItem(selected = selectedTab == "Alarms", onClick = { selectedTab = "Alarms" }, icon = { Text("◷", fontSize = 20.sp) }, label = { Text("Alarms") })
+        NavigationBarItem(selected = selectedTab == "History", onClick = { selectedTab = "History"; showHistoryDialog = true }, icon = { Text("↺", fontSize = 20.sp) }, label = { Text("History") })
+        NavigationBarItem(selected = selectedTab == "Settings", onClick = { selectedTab = "Settings"; showSettingsDialog = true }, icon = { Text("⚙", fontSize = 20.sp) }, label = { Text("Settings") })
+    }
+    }
 
     if (showCreateDialog) {
         CreateAlarmDialog(
@@ -756,7 +773,7 @@ private fun AlarmHome() {
 
     if (showHistoryDialog) {
         AlertDialog(
-            onDismissRequest = { showHistoryDialog = false },
+            onDismissRequest = { showHistoryDialog = false; selectedTab = "Home" },
             title = { Text("Alarm History", color = Ink, fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -779,7 +796,7 @@ private fun AlarmHome() {
                     }
                 }
             },
-            confirmButton = { TextButton(onClick = { showHistoryDialog = false }) { Text("Done") } },
+            confirmButton = { TextButton(onClick = { showHistoryDialog = false; selectedTab = "Home" }) { Text("Done") } },
             dismissButton = {
                 if (alarmHistory.isNotEmpty()) TextButton(onClick = {
                     scope.launch { withContext(Dispatchers.IO) { historyDao.clearAll() } }
@@ -790,7 +807,7 @@ private fun AlarmHome() {
 
     if (showSettingsDialog) {
         AlertDialog(
-            onDismissRequest = { showSettingsDialog = false },
+            onDismissRequest = { showSettingsDialog = false; selectedTab = "Home" },
             title = { Text("Settings", color = Ink, fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -859,7 +876,7 @@ private fun AlarmHome() {
                     Text("ENRAL OCRAIN • Android 8 and above", color = Muted, fontSize = 11.sp)
                 }
             },
-            confirmButton = { TextButton(onClick = { showSettingsDialog = false }) { Text("Done") } }
+            confirmButton = { TextButton(onClick = { showSettingsDialog = false; selectedTab = "Home" }) { Text("Done") } }
         )
     }
 
