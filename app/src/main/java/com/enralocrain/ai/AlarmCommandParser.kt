@@ -22,6 +22,17 @@ object AlarmCommandParser {
         Calendar.SUNDAY to listOf("sunday", "sun", "itwaar", "itwar")
     )
 
+
+    private fun labelFor(input: String): Pair<String, String> = when {
+        listOf("study", "parhai", "school", "class", "homework", "lesson").any(input::contains) ->
+            "Study reminder" to "Study"
+        listOf("work", "office", "meeting", "kaam").any(input::contains) ->
+            "Work reminder" to "Work"
+        listOf("wake", "uth", "uthna", "bedar").any(input::contains) ->
+            "Wake up" to "Personal"
+        else -> "Smart alarm" to "Personal"
+    }
+
     fun parse(raw: String, now: Long = System.currentTimeMillis()): ParsedAlarmCommand? {
         val input = raw.trim().lowercase(Locale.ROOT)
         if (input.isBlank()) return null
@@ -62,7 +73,7 @@ object AlarmCommandParser {
                 else -> 86_400_000L
             }
             val at = runCatching { Math.addExact(now, Math.multiplyExact(amount, factor)) }.getOrNull() ?: return null
-            return ParsedAlarmCommand("Quick reminder", at, repeat)
+            val (label, category) = labelFor(input)\n            return ParsedAlarmCommand(label, at, repeat, repeatDays, category)
         }
 
         val timeMatch = Regex("""(?:at\s*)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)?(?:\s*baje)?""").find(input)
@@ -105,17 +116,7 @@ object AlarmCommandParser {
             }
         }
 
-        val label = when {
-            input.contains("study") || input.contains("parhai") -> "Study reminder"
-            input.contains("work") || input.contains("office") -> "Work reminder"
-            input.contains("wake") || input.contains("uth") -> "Wake up"
-            else -> "Smart alarm"
-        }
-        val category = when (label) {
-            "Study reminder" -> "Study"
-            "Work reminder" -> "Work"
-            else -> "Personal"
-        }
+        val (label, category) = labelFor(input)
         return ParsedAlarmCommand(label, date.timeInMillis, repeat, repeatDays, category)
     }
 }
