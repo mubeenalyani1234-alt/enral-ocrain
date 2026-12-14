@@ -459,19 +459,26 @@ private fun AlarmHome() {
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("ENRAL OCRAIN", color = Ink, fontSize = 23.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 0.4.sp)
-                    Text("TIME, ORGANIZED BEAUTIFULLY.", color = Muted, fontSize = 9.sp, letterSpacing = 1.35.sp, fontWeight = FontWeight.SemiBold)
+            Column(verticalArrangement = Arrangement.spacedBy(9.dp), modifier = Modifier.fillMaxWidth()) {
+                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("ENRAL OCRAIN", color = Ink, fontSize = 23.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 0.4.sp)
+                        Text("TIME, ORGANIZED BEAUTIFULLY.", color = Muted, fontSize = 9.sp, letterSpacing = 1.35.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                    Surface(color = PaleBlue, shape = RoundedCornerShape(14.dp)) {
+                        Text("V 1.0", color = Accent, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
+                    }
                 }
-                TextButton(onClick = { showHistoryDialog = true }) { Text("History", color = Accent) }
-                TextButton(onClick = { context.startActivity(Intent(context, AiAssistantActivity::class.java)) }) { Text("✦ AI", color = Accent) }
-                TextButton(onClick = { showSettingsDialog = true }) { Text("⚙ Settings", color = Accent) }
-                Surface(color = PaleBlue, shape = RoundedCornerShape(14.dp)) {
-                    Text("V 1.0", color = Accent, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    OutlinedButton(onClick = { showHistoryDialog = true }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(13.dp)) {
+                        Text("History", color = Accent, fontSize = 12.sp)
+                    }
+                    OutlinedButton(onClick = { context.startActivity(Intent(context, AiAssistantActivity::class.java)) }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(13.dp)) {
+                        Text("✦ AI Assistant", color = Accent, fontSize = 12.sp)
+                    }
+                    OutlinedButton(onClick = { showSettingsDialog = true }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(13.dp)) {
+                        Text("Settings", color = Accent, fontSize = 12.sp)
+                    }
                 }
             }
         }
