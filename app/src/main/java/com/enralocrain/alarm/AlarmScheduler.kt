@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import com.enralocrain.MainActivity
 import android.os.Build
+import android.util.Log
 import com.enralocrain.data.AlarmEntity
 
 class AlarmScheduler(context: Context) {
@@ -15,6 +16,10 @@ class AlarmScheduler(context: Context) {
 
     fun schedule(alarm: AlarmEntity) {
         if (!alarm.enabled || alarm.triggerAtMillis <= System.currentTimeMillis()) return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !alarmManager.canScheduleExactAlarms()) {
+            Log.w(TAG, "Exact alarm access is unavailable; alarm id=${alarm.id} was not scheduled")
+            return
+        }
 
         val operation = alarmPendingIntent(alarm.id)
         val showApp = PendingIntent.getActivity(
@@ -25,7 +30,11 @@ class AlarmScheduler(context: Context) {
         )
 
         val info = AlarmManager.AlarmClockInfo(alarm.triggerAtMillis, showApp)
-        alarmManager.setAlarmClock(info, operation)
+        try {
+            alarmManager.setAlarmClock(info, operation)
+        } catch (error: SecurityException) {
+            Log.e(TAG, "Exact alarm access was revoked before scheduling id=${alarm.id}", error)
+        }
     }
 
     fun cancel(alarmId: Long) {
@@ -45,4 +54,8 @@ class AlarmScheduler(context: Context) {
 
     private fun immutableFlag(): Int =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PendingIntent.FLAG_IMMUTABLE else 0
+
+    companion object {
+        private const val TAG = "EnralAlarmScheduler"
+    }
 }

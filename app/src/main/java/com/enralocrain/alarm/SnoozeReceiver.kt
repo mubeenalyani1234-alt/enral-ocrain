@@ -34,11 +34,11 @@ class SnoozeReceiver : BroadcastReceiver() {
                     appContext.sendBroadcast(Intent(AlarmRingingActivity.ACTION_FINISH).setPackage(appContext.packageName))
                     return@launch
                 }
-                preferences.edit().putInt(snoozeCountKey, usedSnoozes + 1).apply()
-                runCatching { AlarmHistoryLogger.record(appContext, alarmId, "SNOOZE") }
-                    .onFailure { Log.w(TAG, "Could not record snooze history", it) }
-
                 val alarmManager = appContext.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !alarmManager.canScheduleExactAlarms()) {
+                    Log.w(TAG, "Exact alarm access is unavailable; snooze was not scheduled for alarm $alarmId")
+                    return@launch
+                }
                 val snoozeIntent = Intent(appContext, AlarmReceiver::class.java)
                     .putExtra(AlarmReceiver.EXTRA_ALARM_ID, alarmId)
                     .putExtra(AlarmReceiver.EXTRA_IS_SNOOZE, true)
@@ -55,7 +55,16 @@ class SnoozeReceiver : BroadcastReceiver() {
                     Intent(appContext, com.enralocrain.MainActivity::class.java),
                     PendingIntent.FLAG_UPDATE_CURRENT or immutableFlag()
                 )
-                alarmManager.setAlarmClock(AlarmManager.AlarmClockInfo(triggerAt, showApp), operation)
+                try {
+                    alarmManager.setAlarmClock(AlarmManager.AlarmClockInfo(triggerAt, showApp), operation)
+                } catch (error: SecurityException) {
+                    Log.e(TAG, "Exact alarm access was revoked while scheduling snooze for alarm $alarmId", error)
+                    return@launch
+                }
+                // Count and log only after Android confirms the snooze was accepted.
+                preferences.edit().putInt(snoozeCountKey, usedSnoozes + 1).apply()
+                runCatching { AlarmHistoryLogger.record(appContext, alarmId, "SNOOZE") }
+                    .onFailure { Log.w(TAG, "Could not record snooze history", it) }
                 val manager = appContext.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
                 manager.cancel(alarmId.toInt())
                 appContext.sendBroadcast(Intent(AlarmRingingActivity.ACTION_FINISH).setPackage(appContext.packageName))

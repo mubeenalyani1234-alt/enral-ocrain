@@ -64,6 +64,49 @@ class RecurrenceCalculatorTest {
     }
 
     @Test
+    fun everySecondMonthHonorsIntervalAndAnchorDay() {
+        val alarm = AlarmEntity(
+            triggerAtMillis = date(2026, Calendar.JANUARY, 31),
+            repeatType = "MONTHLY",
+            repeatInterval = 2,
+            recurrenceDayOfMonth = 31
+        )
+        assertEquals(
+            date(2026, Calendar.MARCH, 31),
+            RecurrenceCalculator.nextOccurrence(alarm, date(2026, Calendar.FEBRUARY, 1))
+        )
+    }
+
+    @Test
+    fun yearlyLeapDayClampsToLastValidDayInNonLeapYear() {
+        val alarm = AlarmEntity(
+            triggerAtMillis = date(2028, Calendar.FEBRUARY, 29),
+            repeatType = "YEARLY",
+            recurrenceDayOfMonth = 29,
+            recurrenceMonth = Calendar.FEBRUARY
+        )
+        assertEquals(
+            date(2029, Calendar.FEBRUARY, 28),
+            RecurrenceCalculator.nextOccurrence(alarm, date(2028, Calendar.MARCH, 1))
+        )
+    }
+
+    @Test
+    fun everyThirdYearHonorsIntervalAndAnchorDate() {
+        val alarm = AlarmEntity(
+            triggerAtMillis = date(2026, Calendar.MAY, 12),
+            repeatType = "YEARLY",
+            repeatInterval = 3,
+            recurrenceDayOfMonth = 12,
+            recurrenceMonth = Calendar.MAY
+        )
+        assertEquals(
+            date(2029, Calendar.MAY, 12),
+            RecurrenceCalculator.nextOccurrence(alarm, date(2026, Calendar.JUNE, 1))
+        )
+    }
+
+    @Test
     fun disabledAndOneTimeAlarmsHaveNoNextOccurrence() {
         val disabled = AlarmEntity(
             triggerAtMillis = date(2026, Calendar.JANUARY, 1),
