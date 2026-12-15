@@ -1385,11 +1385,11 @@ private fun CreateAlarmDialog(
     var showBuiltInTonePicker by remember { mutableStateOf(false) }
     var toneSearch by remember { mutableStateOf("") }
     var toneCategory by remember { mutableStateOf("All") }
-    DisposableEffect(previewRingtone, builtInPreviewPlayer) {
-        onDispose {
-            previewRingtone?.stop()
-            builtInPreviewPlayer.stop()
-        }
+    DisposableEffect(previewRingtone) {
+        onDispose { previewRingtone?.stop() }
+    }
+    DisposableEffect(builtInPreviewPlayer) {
+        onDispose { builtInPreviewPlayer.release() }
     }
     var label by remember(initialAlarm?.id) { mutableStateOf(initialAlarm?.label.orEmpty()) }
     var repeatType by remember(initialAlarm?.id) { mutableStateOf(initialAlarm?.repeatType ?: "NONE") }
@@ -1579,16 +1579,16 @@ private fun CreateAlarmDialog(
                             onClick = {
                                 if (previewingRingtone) {
                                     previewRingtone?.stop()
-                                    builtInPreviewPlayer.stop()
+                                    builtInPreviewPlayer.stopAsync()
                                     previewingRingtone = false
-                                } else {
-                                    val started = if (selectedBuiltInToneId != null) {
-                                        builtInPreviewPlayer.play(selectedBuiltInToneId, 0.72f)
-                                    } else {
-                                        previewRingtone?.play()
-                                        previewRingtone != null
+                                } else if (selectedBuiltInToneId != null) {
+                                    previewingRingtone = true
+                                    builtInPreviewPlayer.playAsync(selectedBuiltInToneId, 0.72f) { started ->
+                                        previewingRingtone = started
                                     }
-                                    previewingRingtone = started
+                                } else {
+                                    previewRingtone?.play()
+                                    previewingRingtone = previewRingtone != null
                                 }
                             },
                             enabled = selectedBuiltInToneId != null || previewRingtone != null,
@@ -1681,13 +1681,16 @@ private fun CreateAlarmDialog(
                                     Text("${tone.category} • ${tone.durationSeconds}s", color = Muted, fontSize = 10.sp)
                                 }
                                 TextButton(onClick = {
-                                    builtInPreviewPlayer.stop()
+                                    builtInPreviewPlayer.stopAsync()
                                     previewRingtone?.stop()
-                                    previewingRingtone = builtInPreviewPlayer.play(tone.id, 0.72f)
+                                    previewingRingtone = true
+                                    builtInPreviewPlayer.playAsync(tone.id, 0.72f) { started ->
+                                        previewingRingtone = started
+                                    }
                                 }) { Text("Preview", fontSize = 11.sp) }
                                 TextButton(onClick = {
                                     selectedRingtoneUri = BuiltInRingtoneCatalog.uri(tone.id)
-                                    builtInPreviewPlayer.stop()
+                                    builtInPreviewPlayer.stopAsync()
                                     previewRingtone?.stop()
                                     previewingRingtone = false
                                     showBuiltInTonePicker = false
