@@ -1380,7 +1380,7 @@ private fun CreateAlarmDialog(
             previewUri?.let { RingtoneManager.getRingtone(context, it) }
         } else null
     }
-    val builtInPreviewPlayer = remember { BuiltInTonePlayer() }
+    val builtInPreviewPlayer = remember { BuiltInTonePlayer(context) }
     var previewingRingtone by remember(selectedRingtoneUri) { mutableStateOf(false) }
     var showBuiltInTonePicker by remember { mutableStateOf(false) }
     var toneSearch by remember { mutableStateOf("") }
