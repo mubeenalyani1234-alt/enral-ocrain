@@ -34,7 +34,7 @@ class AlarmRingingActivity : Activity() {
     private var rampIntervalMs = 1_000L
     private val volumeRamp = object : Runnable {
         override fun run() {
-            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P && builtInTonePlayer == null) return
             val activeRingtone = ringtone
             val activeBuiltInPlayer = builtInTonePlayer
             if (activeRingtone == null && activeBuiltInPlayer == null) return
@@ -162,9 +162,7 @@ class AlarmRingingActivity : Activity() {
                 builtInTonePlayer = BuiltInTonePlayer().also { player ->
                     if (player.play(builtInToneId, initialVolume)) {
                         volumeStep = 0
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                            volumeHandler.postDelayed(volumeRamp, rampIntervalMs)
-                        }
+                        volumeHandler.postDelayed(volumeRamp, rampIntervalMs)
                     } else {
                         builtInTonePlayer = null
                     }
