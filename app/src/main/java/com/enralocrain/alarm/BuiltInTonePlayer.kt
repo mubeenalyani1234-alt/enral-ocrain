@@ -10,13 +10,26 @@ import android.media.AudioTrack.MODE_STATIC
 import android.media.AudioTrack.WRITE_BLOCKING
 import android.os.Handler
 import android.os.Looper
+import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Plays one of the 100 original offline tones.
- * Requests transient alarm audio focus and releases it on every stop/failure path.
+ *
+ * PCM synthesis and AudioTrack preparation run on a dedicated worker so callers
+ * (including Compose and the alarm Activity) never perform this work on the UI thread.
+ * Call release() when the owning screen/service is finished with this player.
  */
 class BuiltInTonePlayer(context: Context) {
     private val audioManager = context.applicationContext.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val worker = Executors.newSingleThreadExecutor { task ->
+        Thread(task, "EnralTonePlayer").apply { isDaemon = true }
+    }
+    private val requestGeneration = AtomicInteger(0)
+    @Volatile private var released = false
+
     private var track: AudioTrack? = null
     private var focusRequest: AudioFocusRequest? = null
     private var requestedVolume = 0.72f
@@ -28,6 +41,68 @@ class BuiltInTonePlayer(context: Context) {
             AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> stop()
             AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> setVolume(requestedVolume * 0.35f)
         }
+    }
+
+    /**
+     * Starts playback asynchronously. The callback is always delivered on the main thread.
+     * A newer play/stop request supersedes an older request.
+     */
+    fun playAsync(toneId: Int, volume: Float = 0.72f, onComplete: (Boolean) -> Unit) {
+        if (released) {
+            onCompleteOnMain(false, onComplete)
+            return
+        }
+        val generation = requestGeneration.incrementAndGet()
+        try {
+            worker.execute {
+                if (released || generation != requestGeneration.get()) return@execute
+                val started = play(toneId, volume)
+                if (released || generation != requestGeneration.get()) {
+                    stop()
+                    return@execute
+                }
+                onCompleteOnMain(started, onComplete)
+            }
+        } catch (_: RejectedExecutionException) {
+            onCompleteOnMain(false, onComplete)
+        }
+    }
+
+    /** Stops playback without blocking the caller's UI thread. */
+    fun stopAsync(onComplete: (() -> Unit)? = null) {
+        requestGeneration.incrementAndGet()
+        if (released) {
+            onComplete?.let { onCompleteOnMain(Unit, it) }
+            return
+        }
+        try {
+            worker.execute {
+                stop()
+                onComplete?.let { onCompleteOnMain(Unit, it) }
+            }
+        } catch (_: RejectedExecutionException) {
+            onComplete?.let { onCompleteOnMain(Unit, it) }
+        }
+    }
+
+    /** Stops playback and shuts down this player's worker. Do not reuse after calling. */
+    fun release() {
+        if (released) return
+        released = true
+        requestGeneration.incrementAndGet()
+        try {
+            worker.execute {
+                stop()
+                worker.shutdown()
+            }
+        } catch (_: RejectedExecutionException) {
+            worker.shutdown()
+        }
+    }
+
+    private fun <T> onCompleteOnMain(value: T, callback: (T) -> Unit) {
+        if (Looper.myLooper() == Looper.getMainLooper()) callback(value)
+        else mainHandler.post { callback(value) }
     }
 
     @Synchronized
@@ -43,7 +118,7 @@ class BuiltInTonePlayer(context: Context) {
             val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
                 .setAudioAttributes(attributes)
                 .setAcceptsDelayedFocusGain(false)
-                .setOnAudioFocusChangeListener(focusListener, Handler(Looper.getMainLooper()))
+                .setOnAudioFocusChangeListener(focusListener, mainHandler)
                 .build()
             if (audioManager.requestAudioFocus(request) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
                 return false
