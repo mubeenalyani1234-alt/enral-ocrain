@@ -78,6 +78,20 @@ class RecurrenceCalculatorTest {
     }
 
     @Test
+    fun yearlyLeapDayClampsToLastValidDayInNonLeapYear() {
+        val alarm = AlarmEntity(
+            triggerAtMillis = date(2028, Calendar.FEBRUARY, 29),
+            repeatType = "YEARLY",
+            recurrenceDayOfMonth = 29,
+            recurrenceMonth = Calendar.FEBRUARY
+        )
+        assertEquals(
+            date(2029, Calendar.FEBRUARY, 28),
+            RecurrenceCalculator.nextOccurrence(alarm, date(2028, Calendar.MARCH, 1))
+        )
+    }
+
+    @Test
     fun everyThirdYearHonorsIntervalAndAnchorDate() {
         val alarm = AlarmEntity(
             triggerAtMillis = date(2026, Calendar.MAY, 12),
