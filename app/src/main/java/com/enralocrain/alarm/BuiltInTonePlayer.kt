@@ -72,7 +72,7 @@ class BuiltInTonePlayer(context: Context) {
     fun stopAsync(onComplete: (() -> Unit)? = null) {
         requestGeneration.incrementAndGet()
         if (released) {
-            onComplete?.let { onCompleteOnMain(Unit, it) }
+            onComplete?.let { callback -> onCompleteOnMain(callback) }
             return
         }
         try {
@@ -103,6 +103,11 @@ class BuiltInTonePlayer(context: Context) {
     private fun <T> onCompleteOnMain(value: T, callback: (T) -> Unit) {
         if (Looper.myLooper() == Looper.getMainLooper()) callback(value)
         else mainHandler.post { callback(value) }
+    }
+
+    private fun onCompleteOnMain(callback: () -> Unit) {
+        if (Looper.myLooper() == Looper.getMainLooper()) callback()
+        else mainHandler.post { callback() }
     }
 
     @Synchronized
