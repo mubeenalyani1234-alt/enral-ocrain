@@ -159,7 +159,7 @@ class AlarmRingingActivity : Activity() {
             val selectedUri = intent.getStringExtra(EXTRA_RINGTONE_URI)
             val builtInToneId = BuiltInRingtoneCatalog.idFromUri(selectedUri)
             if (builtInToneId != null) {
-                val player = BuiltInTonePlayer()
+                val player = BuiltInTonePlayer(this)
                 if (player.play(builtInToneId, initialVolume)) {
                     builtInTonePlayer = player
                     volumeStep = 0
