@@ -69,7 +69,7 @@ object RecurrenceCalculator {
                 }
                 "MONTHLY" -> {
                     candidate.set(Calendar.DAY_OF_MONTH, 1)
-                    candidate.add(Calendar.MONTH, 1)
+                    candidate.add(Calendar.MONTH, alarm.repeatInterval.coerceIn(1, 1200))
                     candidate.set(
                         Calendar.DAY_OF_MONTH,
                         minOf(anchorDay, candidate.getActualMaximum(Calendar.DAY_OF_MONTH))
@@ -77,7 +77,7 @@ object RecurrenceCalculator {
                 }
                 "YEARLY" -> {
                     candidate.set(Calendar.DAY_OF_MONTH, 1)
-                    candidate.add(Calendar.YEAR, 1)
+                    candidate.add(Calendar.YEAR, alarm.repeatInterval.coerceIn(1, 100))
                     candidate.set(Calendar.MONTH, anchorMonth)
                     candidate.set(
                         Calendar.DAY_OF_MONTH,
