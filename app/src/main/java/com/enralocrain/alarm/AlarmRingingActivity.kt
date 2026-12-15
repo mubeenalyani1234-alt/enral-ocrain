@@ -160,13 +160,16 @@ class AlarmRingingActivity : Activity() {
             val builtInToneId = BuiltInRingtoneCatalog.idFromUri(selectedUri)
             if (builtInToneId != null) {
                 val player = BuiltInTonePlayer(this)
-                if (player.play(builtInToneId, initialVolume)) {
-                    builtInTonePlayer = player
-                    volumeStep = 0
-                    volumeHandler.postDelayed(volumeRamp, rampIntervalMs)
-                } else {
-                    player.stop()
-                    builtInTonePlayer = null
+                builtInTonePlayer = player
+                player.playAsync(builtInToneId, initialVolume) { started ->
+                    if (isFinishing || isDestroyed) {
+                        player.release()
+                    } else if (started) {
+                        volumeStep = 0
+                        volumeHandler.postDelayed(volumeRamp, rampIntervalMs)
+                    } else {
+                        player.stopAsync()
+                    }
                 }
             } else {
                 val customUri = selectedUri?.let(Uri::parse)
@@ -221,7 +224,7 @@ class AlarmRingingActivity : Activity() {
         }
         volumeHandler.removeCallbacks(volumeRamp)
         ringtone?.stop()
-        builtInTonePlayer?.stop()
+        builtInTonePlayer?.release()
         builtInTonePlayer = null
         vibrator?.cancel()
         super.onDestroy()
