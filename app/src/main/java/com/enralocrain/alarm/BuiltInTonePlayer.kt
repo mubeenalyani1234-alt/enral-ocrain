@@ -78,10 +78,10 @@ class BuiltInTonePlayer(context: Context) {
         try {
             worker.execute {
                 stop()
-                onComplete?.let { onCompleteOnMain(Unit, it) }
+                onComplete?.let { callback -> onCompleteOnMain(callback) }
             }
         } catch (_: RejectedExecutionException) {
-            onComplete?.let { onCompleteOnMain(Unit, it) }
+            onComplete?.let { callback -> onCompleteOnMain(callback) }
         }
     }
 
