@@ -38,7 +38,7 @@ class BuiltInTonePlayer(context: Context) {
         when (change) {
             AudioManager.AUDIOFOCUS_GAIN -> setVolume(requestedVolume)
             AudioManager.AUDIOFOCUS_LOSS,
-            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> stop()
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> stopAsync()
             AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> setVolume(requestedVolume * 0.35f)
         }
     }
