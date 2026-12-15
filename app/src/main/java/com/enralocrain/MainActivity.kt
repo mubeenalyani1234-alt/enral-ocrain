@@ -76,6 +76,8 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.runtime.DisposableEffect
 import com.enralocrain.ai.AiAssistantActivity
 import com.enralocrain.alarm.AlarmScheduler
+import com.enralocrain.alarm.BuiltInRingtoneCatalog
+import com.enralocrain.alarm.BuiltInTonePlayer
 import com.enralocrain.alarm.RecurrenceCalculator
 import com.enralocrain.alarm.SnoozeReceiver
 import com.enralocrain.data.AlarmDatabase
@@ -862,7 +864,7 @@ private fun AlarmHome(
         CreateAlarmDialog(
             initialAlarm = editingAlarm,
             defaultVibration = defaultVibration,
-            ringtoneUri = pendingRingtoneUri,
+            ringtoneUri = pendingRingtoneUri ?: editingAlarm?.ringtoneUri,
             onDismiss = { showCreateDialog = false; editingAlarm = null },
             onSave = { label, triggerAt, repeatType, repeatDays, repeatInterval, ringtoneUri, vibrationEnabled, category ->
                 val oldId = editingAlarm?.id ?: 0L
@@ -1365,11 +1367,29 @@ private fun CreateAlarmDialog(
     onPickRingtone: () -> Unit
 ) {
     val context = LocalContext.current
-    val previewUri = ringtoneUri?.let(Uri::parse) ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
-    val previewRingtone = remember(ringtoneUri) { previewUri?.let { RingtoneManager.getRingtone(context, it) } }
-    var previewingRingtone by remember(ringtoneUri) { mutableStateOf(false) }
-    DisposableEffect(previewRingtone) {
-        onDispose { previewRingtone?.stop() }
+    var selectedRingtoneUri by remember(initialAlarm?.id) { mutableStateOf(ringtoneUri ?: initialAlarm?.ringtoneUri) }
+    LaunchedEffect(ringtoneUri) {
+        if (ringtoneUri != null) selectedRingtoneUri = ringtoneUri
+    }
+    val selectedBuiltInToneId = BuiltInRingtoneCatalog.idFromUri(selectedRingtoneUri)
+    val previewUri = if (selectedBuiltInToneId == null) {
+        selectedRingtoneUri?.let(Uri::parse) ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+    } else null
+    val previewRingtone = remember(selectedRingtoneUri) {
+        if (BuiltInRingtoneCatalog.idFromUri(selectedRingtoneUri) == null) {
+            previewUri?.let { RingtoneManager.getRingtone(context, it) }
+        } else null
+    }
+    val builtInPreviewPlayer = remember { BuiltInTonePlayer() }
+    var previewingRingtone by remember(selectedRingtoneUri) { mutableStateOf(false) }
+    var showBuiltInTonePicker by remember { mutableStateOf(false) }
+    var toneSearch by remember { mutableStateOf("") }
+    var toneCategory by remember { mutableStateOf("All") }
+    DisposableEffect(previewRingtone, builtInPreviewPlayer) {
+        onDispose {
+            previewRingtone?.stop()
+            builtInPreviewPlayer.stop()
+        }
     }
     var label by remember(initialAlarm?.id) { mutableStateOf(initialAlarm?.label.orEmpty()) }
     var repeatType by remember(initialAlarm?.id) { mutableStateOf(initialAlarm?.repeatType ?: "NONE") }
@@ -1538,22 +1558,43 @@ private fun CreateAlarmDialog(
                 Card(shape = sectionShape, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), border = androidx.compose.foundation.BorderStroke(1.dp, CardBorder), elevation = CardDefaults.cardElevation(0.dp)) {
                     Column(modifier = Modifier.fillMaxWidth().padding(13.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("SOUND & FEEDBACK", color = Muted, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.sp)
-                        OutlinedButton(onClick = onPickRingtone, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(13.dp)) {
-                            Text(if (ringtoneUri == null) "♫  System default alarm sound" else "♫  Custom ringtone selected", fontSize = 12.sp)
-                        }
+                        Text(
+                            selectedBuiltInToneId?.let { id ->
+                                BuiltInRingtoneCatalog.find(id)?.let { "Selected: ${it.name} • ${it.category}" }
+                            } ?: if (selectedRingtoneUri == null) "Selected: Phone default alarm sound" else "Selected: Custom phone ringtone",
+                            color = Muted,
+                            fontSize = 11.sp
+                        )
                         OutlinedButton(
-                            onClick = {
-                                previewRingtone?.let { ringtone ->
-                                    if (previewingRingtone) ringtone.stop() else ringtone.play()
-                                    previewingRingtone = !previewingRingtone
-                                }
-                            },
-                            enabled = previewRingtone != null,
+                            onClick = { showBuiltInTonePicker = true },
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(13.dp)
-                        ) {
-                            Text(if (previewingRingtone) "Stop preview" else "▶  Preview alarm sound", fontSize = 12.sp)
-                        }
+                        ) { Text("♫  Browse 100 built-in tones", fontSize = 12.sp) }
+                        OutlinedButton(
+                            onClick = onPickRingtone,
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(13.dp)
+                        ) { Text("Choose a ringtone from this phone", fontSize = 12.sp) }
+                        OutlinedButton(
+                            onClick = {
+                                if (previewingRingtone) {
+                                    previewRingtone?.stop()
+                                    builtInPreviewPlayer.stop()
+                                    previewingRingtone = false
+                                } else {
+                                    val started = if (selectedBuiltInToneId != null) {
+                                        builtInPreviewPlayer.play(selectedBuiltInToneId, 0.72f)
+                                    } else {
+                                        previewRingtone?.play()
+                                        previewRingtone != null
+                                    }
+                                    previewingRingtone = started
+                                }
+                            },
+                            enabled = selectedBuiltInToneId != null || previewRingtone != null,
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(13.dp)
+                        ) { Text(if (previewingRingtone) "Stop preview" else "▶  Preview selected sound", fontSize = 12.sp) }
                         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text("Vibration", color = Ink, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
@@ -1577,7 +1618,7 @@ private fun CreateAlarmDialog(
                     if (selectedAt <= System.currentTimeMillis()) error = "Please choose a future date and time."
                     else if (repeatType == "WEEKLY" && selectedDays.isEmpty()) error = "Select at least one weekday."
                     else if (category.isBlank()) error = "Enter a category name."
-                    else onSave(label.trim(), selectedAt, repeatType, selectedDays.sorted().joinToString(","), repeatInterval, ringtoneUri, vibrationEnabled, category.trim())
+                    else onSave(label.trim(), selectedAt, repeatType, selectedDays.sorted().joinToString(","), repeatInterval, selectedRingtoneUri, vibrationEnabled, category.trim())
                 },
                 shape = RoundedCornerShape(14.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = Accent),
@@ -1586,4 +1627,82 @@ private fun CreateAlarmDialog(
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel", color = Muted) } }
     )
+
+    if (showBuiltInTonePicker) {
+        val visibleTones = BuiltInRingtoneCatalog.all.filter { tone ->
+            (toneCategory == "All" || tone.category == toneCategory) &&
+                (tone.name.contains(toneSearch, ignoreCase = true) || tone.category.contains(toneSearch, ignoreCase = true))
+        }
+        AlertDialog(
+            onDismissRequest = { showBuiltInTonePicker = false },
+            title = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("100 Built-in Alarm Tones", fontWeight = FontWeight.Bold)
+                    Text("Original offline tones • 10 categories", color = Muted, fontSize = 12.sp)
+                    OutlinedTextField(
+                        value = toneSearch,
+                        onValueChange = { toneSearch = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        label = { Text("Search tones") }
+                    )
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(listOf("All") + BuiltInRingtoneCatalog.categories) { category ->
+                            FilterChip(
+                                selected = toneCategory == category,
+                                onClick = { toneCategory = category },
+                                label = { Text(category, fontSize = 10.sp) }
+                            )
+                        }
+                    }
+                }
+            },
+            text = {
+                LazyColumn(
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    items(visibleTones, key = { it.id }) { tone ->
+                        val isSelected = selectedBuiltInToneId == tone.id
+                        Card(
+                            colors = CardDefaults.cardColors(
+                                containerColor = if (isSelected) MaterialTheme.colorScheme.primaryContainer
+                                else MaterialTheme.colorScheme.surface
+                            ),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, CardBorder)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(9.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text("${tone.id.toString().padStart(2, '0')} • ${tone.name}", color = Ink, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                                    Text("${tone.category} • ${tone.durationSeconds}s", color = Muted, fontSize = 10.sp)
+                                }
+                                TextButton(onClick = {
+                                    builtInPreviewPlayer.stop()
+                                    previewRingtone?.stop()
+                                    previewingRingtone = builtInPreviewPlayer.play(tone.id, 0.72f)
+                                }) { Text("Preview", fontSize = 11.sp) }
+                                TextButton(onClick = {
+                                    selectedRingtoneUri = BuiltInRingtoneCatalog.uri(tone.id)
+                                    builtInPreviewPlayer.stop()
+                                    previewRingtone?.stop()
+                                    previewingRingtone = false
+                                    showBuiltInTonePicker = false
+                                }) { Text(if (isSelected) "Selected" else "Use", fontSize = 11.sp) }
+                            }
+                        }
+                    }
+                    if (visibleTones.isEmpty()) {
+                        item { Text("No matching tones.", color = Muted, modifier = Modifier.padding(16.dp)) }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showBuiltInTonePicker = false }) { Text("Done") }
+            }
+        )
+    }
 }
