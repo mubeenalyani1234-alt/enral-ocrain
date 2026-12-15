@@ -19,9 +19,15 @@ class BuiltInTonePlayer(context: Context) {
     private val audioManager = context.applicationContext.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     private var track: AudioTrack? = null
     private var focusRequest: AudioFocusRequest? = null
+    private var requestedVolume = 0.72f
 
     private val focusListener = AudioManager.OnAudioFocusChangeListener { change ->
-        if (change <= AudioManager.AUDIOFOCUS_LOSS) stop()
+        when (change) {
+            AudioManager.AUDIOFOCUS_GAIN -> setVolume(requestedVolume)
+            AudioManager.AUDIOFOCUS_LOSS,
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> stop()
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> setVolume(requestedVolume * 0.35f)
+        }
     }
 
     @Synchronized
@@ -72,7 +78,8 @@ class BuiltInTonePlayer(context: Context) {
                 stop()
                 return false
             }
-            created.setVolume(volume.coerceIn(0f, 1f))
+            requestedVolume = volume.coerceIn(0f, 1f)
+            created.setVolume(requestedVolume)
             track = created
             created.play()
             true
@@ -85,7 +92,8 @@ class BuiltInTonePlayer(context: Context) {
     @Synchronized
     fun setVolume(volume: Float) {
         try {
-            track?.setVolume(volume.coerceIn(0f, 1f))
+            requestedVolume = volume.coerceIn(0f, 1f)
+            track?.setVolume(requestedVolume)
         } catch (_: IllegalStateException) {
         }
     }
