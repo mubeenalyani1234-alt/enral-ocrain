@@ -24,6 +24,7 @@ import androidx.core.content.ContextCompat
 
 class AlarmRingingActivity : Activity() {
     private var ringtone: Ringtone? = null
+    private var builtInTonePlayer: BuiltInTonePlayer? = null
     private var vibrator: Vibrator? = null
     private var alarmId: Long = -1L
     private var vibrationEnabled: Boolean = true
@@ -34,10 +35,15 @@ class AlarmRingingActivity : Activity() {
     private val volumeRamp = object : Runnable {
         override fun run() {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return
-            val activeRingtone = ringtone ?: return
+            val activeRingtone = ringtone
+            val activeBuiltInPlayer = builtInTonePlayer
+            if (activeRingtone == null && activeBuiltInPlayer == null) return
             volumeStep = (volumeStep + 1).coerceAtMost(VOLUME_RAMP_STEPS)
-            activeRingtone.setVolume(initialVolume + (1f - initialVolume) * volumeStep / VOLUME_RAMP_STEPS)
-            if (volumeStep < VOLUME_RAMP_STEPS && activeRingtone.isPlaying) {
+            val nextVolume = initialVolume + (1f - initialVolume) * volumeStep / VOLUME_RAMP_STEPS
+            activeRingtone?.setVolume(nextVolume)
+            activeBuiltInPlayer?.setVolume(nextVolume)
+            val stillPlaying = activeBuiltInPlayer != null || activeRingtone?.isPlaying == true
+            if (volumeStep < VOLUME_RAMP_STEPS && stillPlaying) {
                 volumeHandler.postDelayed(this, rampIntervalMs)
             }
         }
@@ -150,31 +156,46 @@ class AlarmRingingActivity : Activity() {
 
     private fun startAlarmSoundAndVibration() {
         try {
-            val customUri = intent.getStringExtra(EXTRA_RINGTONE_URI)?.let(Uri::parse)
-            val uri = customUri
-                ?: RingtoneManager.getActualDefaultRingtoneUri(this, RingtoneManager.TYPE_ALARM)
-                ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
-            if (uri != null) {
-                ringtone = RingtoneManager.getRingtone(this, uri)?.apply {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-                        audioAttributes = AudioAttributes.Builder()
-                            .setUsage(AudioAttributes.USAGE_ALARM)
-                            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                            .build()
-                    }
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                        isLooping = true
+            val selectedUri = intent.getStringExtra(EXTRA_RINGTONE_URI)
+            val builtInToneId = BuiltInRingtoneCatalog.idFromUri(selectedUri)
+            if (builtInToneId != null) {
+                builtInTonePlayer = BuiltInTonePlayer().also { player ->
+                    if (player.play(builtInToneId, initialVolume)) {
                         volumeStep = 0
-                        setVolume(initialVolume)
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                            volumeHandler.postDelayed(volumeRamp, rampIntervalMs)
+                        }
+                    } else {
+                        builtInTonePlayer = null
                     }
-                    play()
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                        volumeHandler.postDelayed(volumeRamp, rampIntervalMs)
+                }
+            } else {
+                val customUri = selectedUri?.let(Uri::parse)
+                val uri = customUri
+                    ?: RingtoneManager.getActualDefaultRingtoneUri(this, RingtoneManager.TYPE_ALARM)
+                    ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+                if (uri != null) {
+                    ringtone = RingtoneManager.getRingtone(this, uri)?.apply {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                            audioAttributes = AudioAttributes.Builder()
+                                .setUsage(AudioAttributes.USAGE_ALARM)
+                                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                                .build()
+                        }
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                            isLooping = true
+                            volumeStep = 0
+                            setVolume(initialVolume)
+                        }
+                        play()
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                            volumeHandler.postDelayed(volumeRamp, rampIntervalMs)
+                        }
                     }
                 }
             }
         } catch (_: Exception) {
-            // Keep the visual alarm screen available if the selected system tone cannot play.
+            // Keep the visual alarm screen available if the selected tone cannot play.
         }
 
         if (!vibrationEnabled) return
@@ -201,6 +222,8 @@ class AlarmRingingActivity : Activity() {
         }
         volumeHandler.removeCallbacks(volumeRamp)
         ringtone?.stop()
+        builtInTonePlayer?.stop()
+        builtInTonePlayer = null
         vibrator?.cancel()
         super.onDestroy()
     }
