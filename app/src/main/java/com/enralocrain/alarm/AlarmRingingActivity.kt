@@ -6,7 +6,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.media.AudioAttributes
-import android.media.AudioManager
 import android.media.MediaPlayer
 import android.media.RingtoneManager
 import android.net.Uri
@@ -27,8 +26,7 @@ class AlarmRingingActivity : Activity() {
     private var mediaPlayer: MediaPlayer? = null
     private var ringtoneUris: List<Uri> = emptyList()
     private var ringtoneIndex = 0
-    private var audioManager: AudioManager? = null
-    private var previousAlarmVolume: Int? = null
+    private var volumeRestorePending = false
     private var maximumAlarmVolume = true
     private var vibrator: Vibrator? = null
     private var alarmId: Long = -1L
@@ -63,10 +61,9 @@ class AlarmRingingActivity : Activity() {
         val volumePreferences = getSharedPreferences("enral_settings", MODE_PRIVATE)
         maximumAlarmVolume = volumePreferences.getBoolean("maximum_alarm_volume", true)
         initialVolume = if (maximumAlarmVolume) 1f else volumePreferences.getInt("alarm_start_volume_percent", 15).coerceIn(5, 50) / 100f
-        audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
         if (maximumAlarmVolume) {
-            previousAlarmVolume = audioManager?.getStreamVolume(AudioManager.STREAM_ALARM)
-            audioManager?.setStreamVolume(AudioManager.STREAM_ALARM, audioManager?.getStreamMaxVolume(AudioManager.STREAM_ALARM) ?: 0, 0)
+            AlarmVolumeRecovery.restoreIfPending(this)
+            volumeRestorePending = AlarmVolumeRecovery.raiseToMaximumAndRemember(this) != null
         }
         val rampSeconds = volumePreferences.getInt("alarm_volume_ramp_seconds", 12).coerceIn(5, 60)
         rampIntervalMs = (rampSeconds * 1_000L / VOLUME_RAMP_STEPS).coerceAtLeast(100L)
@@ -246,11 +243,7 @@ class AlarmRingingActivity : Activity() {
         runCatching { mediaPlayer?.stop() }
         runCatching { mediaPlayer?.release() }
         mediaPlayer = null
-        if (maximumAlarmVolume) {
-            previousAlarmVolume?.let { previous ->
-                runCatching { audioManager?.setStreamVolume(AudioManager.STREAM_ALARM, previous, 0) }
-            }
-        }
+        if (volumeRestorePending) AlarmVolumeRecovery.restoreIfPending(this)
         vibrator?.cancel()
         super.onDestroy()
     }
