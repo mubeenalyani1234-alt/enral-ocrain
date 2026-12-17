@@ -222,7 +222,7 @@ class AlarmRingingActivity : Activity() {
             player.setOnCompletionListener { completed ->
                 completed.release()
                 if (mediaPlayer === completed) mediaPlayer = null
-                if (ringtoneUris.size > 1 && !isFinishing) playRingtoneAt((ringtoneIndex + 1) % ringtoneUris.size)
+                if (!isFinishing) RingtoneSequence.nextIndex(ringtoneIndex, ringtoneUris.size)?.let(::playRingtoneAt)
             }
             player.setOnErrorListener { failed, _, _ ->
                 failed.release()
@@ -244,7 +244,7 @@ class AlarmRingingActivity : Activity() {
         }
         volumeHandler.removeCallbacks(volumeRamp)
         runCatching { mediaPlayer?.stop() }
-        mediaPlayer?.release()
+        runCatching { mediaPlayer?.release() }
         mediaPlayer = null
         if (maximumAlarmVolume) {
             previousAlarmVolume?.let { previous ->
