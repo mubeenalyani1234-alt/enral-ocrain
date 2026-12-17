@@ -401,47 +401,28 @@ private fun AlarmHome() {
 
     fun saveAlarm(label: String, triggerAt: Long, repeatType: String, ringtoneUri: String?, vibrationEnabled: Boolean, repeatDays: String = "", repeatInterval: Int = 1, existingId: Long = 0L, category: String = "Personal", ringtoneUriY: String? = null) {
         scope.launch {
-            val weekdayKeys = mapOf(
-                Calendar.MONDAY to "MON", Calendar.TUESDAY to "TUE",
-                Calendar.WEDNESDAY to "WED", Calendar.THURSDAY to "THU",
-                Calendar.FRIDAY to "FRI", Calendar.SATURDAY to "SAT", Calendar.SUNDAY to "SUN"
-            )
-            val effectiveTriggerAt = Calendar.getInstance().apply {
-                timeInMillis = triggerAt
-                if (repeatType == "WEEKLY" && repeatDays.isNotBlank()) {
-                    val selected = repeatDays.split(",").toSet()
-                    var attempts = 0
-                    while ((weekdayKeys[get(Calendar.DAY_OF_WEEK)] ?: "") !in selected && attempts < 7) {
-                        add(Calendar.DAY_OF_YEAR, 1)
-                        attempts++
-                    }
-                }
-            }.timeInMillis
-            val anchorCalendar = Calendar.getInstance().apply { timeInMillis = effectiveTriggerAt }
-            val anchorDay = anchorCalendar.get(Calendar.DAY_OF_MONTH)
-            val anchorMonth = anchorCalendar.get(Calendar.MONTH)
-            val newId = withContext(Dispatchers.IO) {
-                dao.upsert(
-                    AlarmEntity(
-                        id = existingId,
-                        label = label,
-                        triggerAtMillis = effectiveTriggerAt,
-                        enabled = true,
-                        repeatType = repeatType,
-                        repeatDays = repeatDays,
-                        repeatInterval = repeatInterval.coerceIn(1, 365),
-                        ringtoneUri = ringtoneUri,
-                        ringtoneUriY = ringtoneUriY,
-                        vibrationEnabled = vibrationEnabled,
-                        recurrenceDayOfMonth = anchorDay,
-                        recurrenceMonth = anchorMonth,
-                        category = category
-                    )
+            try {
+                val weekdayKeys = mapOf(
+                    Calendar.MONDAY to "MON", Calendar.TUESDAY to "TUE",
+                    Calendar.WEDNESDAY to "WED", Calendar.THURSDAY to "THU",
+                    Calendar.FRIDAY to "FRI", Calendar.SATURDAY to "SAT", Calendar.SUNDAY to "SUN"
                 )
-            }
-            scheduler.schedule(
-                AlarmEntity(
-                    id = if (existingId != 0L) existingId else newId,
+                val effectiveTriggerAt = Calendar.getInstance().apply {
+                    timeInMillis = triggerAt
+                    if (repeatType == "WEEKLY" && repeatDays.isNotBlank()) {
+                        val selected = repeatDays.split(",").toSet()
+                        var attempts = 0
+                        while ((weekdayKeys[get(Calendar.DAY_OF_WEEK)] ?: "") !in selected && attempts < 7) {
+                            add(Calendar.DAY_OF_YEAR, 1)
+                            attempts++
+                        }
+                    }
+                }.timeInMillis
+                val anchorCalendar = Calendar.getInstance().apply { timeInMillis = effectiveTriggerAt }
+                val anchorDay = anchorCalendar.get(Calendar.DAY_OF_MONTH)
+                val anchorMonth = anchorCalendar.get(Calendar.MONTH)
+                val alarm = AlarmEntity(
+                    id = existingId,
                     label = label,
                     triggerAtMillis = effectiveTriggerAt,
                     enabled = true,
@@ -455,8 +436,20 @@ private fun AlarmHome() {
                     recurrenceMonth = anchorMonth,
                     category = category
                 )
-            )
-            UpcomingAlarmWidgetProvider.refresh(context)
+                val newId = withContext(Dispatchers.IO) { dao.upsert(alarm) }
+                val savedAlarm = alarm.copy(id = if (existingId != 0L) existingId else newId)
+                val schedulingError = runCatching { scheduler.schedule(savedAlarm) }.exceptionOrNull()
+                UpcomingAlarmWidgetProvider.refresh(context)
+                if (schedulingError == null) {
+                    Toast.makeText(context, "Alarm saved and scheduled", Toast.LENGTH_LONG).show()
+                } else {
+                    Log.e("EnralMainActivity", "Alarm saved but scheduling failed (id=${savedAlarm.id})", schedulingError)
+                    Toast.makeText(context, "Alarm saved, but scheduling failed: ${schedulingError.localizedMessage ?: "check exact-alarm permission"}", Toast.LENGTH_LONG).show()
+                }
+            } catch (error: Exception) {
+                Log.e("EnralMainActivity", "Could not save alarm", error)
+                Toast.makeText(context, "Alarm was not saved: ${error.localizedMessage ?: error.javaClass.simpleName}", Toast.LENGTH_LONG).show()
+            }
         }
     }
 
