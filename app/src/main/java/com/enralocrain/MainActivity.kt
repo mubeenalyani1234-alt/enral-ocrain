@@ -7,7 +7,7 @@ import android.content.pm.PackageManager
 import android.content.Intent
 import android.app.AlarmManager
 import android.provider.Settings
-import android.media.Ringtone
+import android.media.MediaPlayer
 import android.media.RingtoneManager
 import android.widget.Toast
 import android.util.Log
@@ -1067,13 +1067,18 @@ private fun CreateAlarmDialog(
             ?.takeIf { it.isNotEmpty() } ?: setOf(weekdayKeys[initialWeekday] ?: "MON"))
     }
     var error by remember { mutableStateOf<String?>(null) }
-    var previewRingtone by remember { mutableStateOf<Ringtone?>(null) }
+    var previewPlayer by remember { mutableStateOf<MediaPlayer?>(null) }
     var previewingRingtone by remember { mutableStateOf<String?>(null) }
 
     fun stopRingtonePreview() {
-        runCatching { previewRingtone?.stop() }
-        previewRingtone = null
+        val oldPlayer = previewPlayer
+        previewPlayer = null
         previewingRingtone = null
+        if (oldPlayer != null) {
+            runCatching { if (oldPlayer.isPlaying) oldPlayer.stop() }
+            runCatching { oldPlayer.reset() }
+            runCatching { oldPlayer.release() }
+        }
     }
 
     fun previewAlarmSound(selectedUri: String?, label: String) {
@@ -1081,27 +1086,74 @@ private fun CreateAlarmDialog(
         val uri = selectedUri?.let(Uri::parse)
             ?: RingtoneManager.getActualDefaultRingtoneUri(context, RingtoneManager.TYPE_ALARM)
             ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
-        val preview = runCatching { RingtoneManager.getRingtone(context, uri) }.getOrNull()
-        if (preview == null) {
-            Toast.makeText(context, "This ringtone cannot be previewed.", Toast.LENGTH_SHORT).show()
+        if (uri == null) {
+            Toast.makeText(context, "No alarm ringtone is available on this phone.", Toast.LENGTH_LONG).show()
             return
         }
-        runCatching {
-            preview.audioAttributes = android.media.AudioAttributes.Builder()
-                .setUsage(android.media.AudioAttributes.USAGE_ALARM)
-                .setContentType(android.media.AudioAttributes.CONTENT_TYPE_MUSIC)
-                .build()
-            preview.play()
-            previewRingtone = preview
-            previewingRingtone = label
-        }.onFailure {
-            runCatching { preview.stop() }
-            Toast.makeText(context, "Could not play this ringtone.", Toast.LENGTH_SHORT).show()
+
+        val player = MediaPlayer()
+        previewPlayer = player
+        try {
+            player.setAudioAttributes(
+                android.media.AudioAttributes.Builder()
+                    .setUsage(android.media.AudioAttributes.USAGE_ALARM)
+                    .setContentType(android.media.AudioAttributes.CONTENT_TYPE_MUSIC)
+                    .build()
+            )
+            player.setDataSource(context, uri)
+            player.setOnPreparedListener { prepared ->
+                if (previewPlayer !== prepared) {
+                    runCatching { prepared.release() }
+                    return@setOnPreparedListener
+                }
+                prepared.setVolume(1f, 1f)
+                prepared.start()
+                previewingRingtone = label
+            }
+            player.setOnCompletionListener { completed ->
+                if (previewPlayer === completed) {
+                    previewPlayer = null
+                    previewingRingtone = null
+                }
+                runCatching { completed.release() }
+            }
+            player.setOnErrorListener { failed, what, extra ->
+                if (previewPlayer === failed) {
+                    previewPlayer = null
+                    previewingRingtone = null
+                }
+                runCatching { failed.release() }
+                Toast.makeText(
+                    context,
+                    "Preview failed (audio error $what/$extra). Check the selected ringtone.",
+                    Toast.LENGTH_LONG
+                ).show()
+                true
+            }
+            player.prepareAsync()
+        } catch (error: Exception) {
+            if (previewPlayer === player) {
+                previewPlayer = null
+                previewingRingtone = null
+            }
+            runCatching { player.release() }
+            Toast.makeText(
+                context,
+                "Preview failed: ${error.localizedMessage ?: error.javaClass.simpleName}",
+                Toast.LENGTH_LONG
+            ).show()
+            Log.e("EnralRingtonePreview", "Could not preview selected ringtone", error)
         }
     }
 
-    DisposableEffect(previewRingtone) {
-        onDispose { runCatching { previewRingtone?.stop() } }
+    DisposableEffect(previewPlayer) {
+        onDispose {
+            val player = previewPlayer
+            if (player != null) {
+                runCatching { if (player.isPlaying) player.stop() }
+                runCatching { player.release() }
+            }
+        }
     }
 
     val dateText = SimpleDateFormat("EEE, d MMM yyyy", Locale.getDefault()).format(Date(selectedAt))
