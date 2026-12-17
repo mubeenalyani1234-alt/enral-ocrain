@@ -92,6 +92,7 @@ private val PaleBlue = Color(0xFFE9EDFF)
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        com.enralocrain.alarm.AlarmVolumeRecovery.restoreIfPending(this)
         setContent {
             MaterialTheme {
                 Surface(modifier = Modifier.fillMaxSize(), color = Page) {
