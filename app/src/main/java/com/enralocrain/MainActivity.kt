@@ -124,14 +124,21 @@ private fun AlarmHome() {
         contract = ActivityResultContracts.RequestPermission(),
         onResult = { }
     )
-    val ringtonePickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.StartActivityForResult()
-    ) { result ->
-        if (result.resultCode == android.app.Activity.RESULT_OK) {
-            val selectedUri = result.data
-                ?.getParcelableExtra<Uri>(RingtoneManager.EXTRA_RINGTONE_PICKED_URI)
-                ?.toString()
-            if (pickingRingtoneY) pendingRingtoneUriY = selectedUri else pendingRingtoneUri = selectedUri
+    val audioFilePickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { selectedUri ->
+        if (selectedUri != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    selectedUri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            }.onFailure {
+                Log.w("EnralRingtonePicker", "Persistent read grant unavailable for selected audio", it)
+            }
+            if (pickingRingtoneY) pendingRingtoneUriY = selectedUri.toString()
+            else pendingRingtoneUri = selectedUri.toString()
+            Toast.makeText(context, "Audio file selected. Tap Preview to test it.", Toast.LENGTH_SHORT).show()
         }
     }
     val alarms by dao.observeAll().collectAsState(initial = emptyList())
@@ -697,25 +704,11 @@ private fun AlarmHome() {
             },
             onPickRingtoneX = {
                 pickingRingtoneY = false
-                val pickIntent = Intent(RingtoneManager.ACTION_RINGTONE_PICKER).apply {
-                    putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, RingtoneManager.TYPE_ALARM)
-                    putExtra(RingtoneManager.EXTRA_RINGTONE_TITLE, "Choose alarm sound")
-                    putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, false)
-                    putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, true)
-                    pendingRingtoneUri?.let { putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, Uri.parse(it)) }
-                }
-                ringtonePickerLauncher.launch(pickIntent)
+                audioFilePickerLauncher.launch(arrayOf("audio/*"))
             },
             onPickRingtoneY = {
                 pickingRingtoneY = true
-                val pickIntent = Intent(RingtoneManager.ACTION_RINGTONE_PICKER).apply {
-                    putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, RingtoneManager.TYPE_ALARM)
-                    putExtra(RingtoneManager.EXTRA_RINGTONE_TITLE, "Choose second alarm sound")
-                    putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, false)
-                    putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, true)
-                    pendingRingtoneUriY?.let { putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, Uri.parse(it)) }
-                }
-                ringtonePickerLauncher.launch(pickIntent)
+                audioFilePickerLauncher.launch(arrayOf("audio/*"))
             }
         )
     }
