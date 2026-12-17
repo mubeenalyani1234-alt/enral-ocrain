@@ -7,6 +7,7 @@ import android.content.pm.PackageManager
 import android.content.Intent
 import android.app.AlarmManager
 import android.provider.Settings
+import android.media.Ringtone
 import android.media.RingtoneManager
 import android.widget.Toast
 import android.util.Log
@@ -50,6 +51,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -1072,6 +1074,42 @@ private fun CreateAlarmDialog(
             ?.takeIf { it.isNotEmpty() } ?: setOf(weekdayKeys[initialWeekday] ?: "MON"))
     }
     var error by remember { mutableStateOf<String?>(null) }
+    var previewRingtone by remember { mutableStateOf<Ringtone?>(null) }
+    var previewingRingtone by remember { mutableStateOf<String?>(null) }
+
+    fun stopRingtonePreview() {
+        runCatching { previewRingtone?.stop() }
+        previewRingtone = null
+        previewingRingtone = null
+    }
+
+    fun previewAlarmSound(selectedUri: String?, label: String) {
+        stopRingtonePreview()
+        val uri = selectedUri?.let(Uri::parse)
+            ?: RingtoneManager.getActualDefaultRingtoneUri(context, RingtoneManager.TYPE_ALARM)
+            ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+        val preview = runCatching { RingtoneManager.getRingtone(context, uri) }.getOrNull()
+        if (preview == null) {
+            Toast.makeText(context, "This ringtone cannot be previewed.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        runCatching {
+            preview.audioAttributes = android.media.AudioAttributes.Builder()
+                .setUsage(android.media.AudioAttributes.USAGE_ALARM)
+                .setContentType(android.media.AudioAttributes.CONTENT_TYPE_MUSIC)
+                .build()
+            preview.play()
+            previewRingtone = preview
+            previewingRingtone = label
+        }.onFailure {
+            runCatching { preview.stop() }
+            Toast.makeText(context, "Could not play this ringtone.", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    DisposableEffect(previewRingtone) {
+        onDispose { runCatching { previewRingtone?.stop() } }
+    }
 
     val dateText = SimpleDateFormat("EEE, d MMM yyyy", Locale.getDefault()).format(Date(selectedAt))
     val timeText = SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(selectedAt))
@@ -1163,8 +1201,24 @@ private fun CreateAlarmDialog(
                 OutlinedButton(onClick = onPickRingtoneX, modifier = Modifier.fillMaxWidth()) {
                     Text(if (ringtoneUri == null) "♫  Ringtone X • System default" else "♫  Ringtone X • Custom selected")
                 }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    OutlinedButton(
+                        onClick = { previewAlarmSound(ringtoneUri, "X") },
+                        modifier = Modifier.weight(1f)
+                    ) { Text(if (previewingRingtone == "X") "Playing X…" else "▶ Preview X") }
+                    OutlinedButton(
+                        onClick = { previewAlarmSound(ringtoneUriY, "Y") },
+                        modifier = Modifier.weight(1f),
+                        enabled = ringtoneUriY != null
+                    ) { Text(if (previewingRingtone == "Y") "Playing Y…" else "▶ Preview Y") }
+                }
                 OutlinedButton(onClick = onPickRingtoneY, modifier = Modifier.fillMaxWidth()) {
                     Text(if (ringtoneUriY == null) "♫  Ringtone Y • Not selected (optional)" else "♫  Ringtone Y • Custom selected")
+                }
+                if (previewingRingtone != null) {
+                    TextButton(onClick = { stopRingtonePreview() }, modifier = Modifier.fillMaxWidth()) {
+                        Text("■ Stop ringtone preview")
+                    }
                 }
                 Text("When Y is selected, the complete X and Y sounds alternate until you dismiss the alarm.", color = Muted, fontSize = 11.sp)
                 Text("VIBRATION", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
