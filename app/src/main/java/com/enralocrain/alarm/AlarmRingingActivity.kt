@@ -6,7 +6,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.media.AudioAttributes
-import android.media.Ringtone
+import android.media.AudioManager
+import android.media.MediaPlayer
 import android.media.RingtoneManager
 import android.net.Uri
 import android.os.Build
@@ -23,7 +24,12 @@ import android.widget.TextView
 import androidx.core.content.ContextCompat
 
 class AlarmRingingActivity : Activity() {
-    private var ringtone: Ringtone? = null
+    private var mediaPlayer: MediaPlayer? = null
+    private var ringtoneUris: List<Uri> = emptyList()
+    private var ringtoneIndex = 0
+    private var audioManager: AudioManager? = null
+    private var previousAlarmVolume: Int? = null
+    private var maximumAlarmVolume = true
     private var vibrator: Vibrator? = null
     private var alarmId: Long = -1L
     private var vibrationEnabled: Boolean = true
@@ -34,10 +40,11 @@ class AlarmRingingActivity : Activity() {
     private val volumeRamp = object : Runnable {
         override fun run() {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return
-            val activeRingtone = ringtone ?: return
+            val activePlayer = mediaPlayer ?: return
             volumeStep = (volumeStep + 1).coerceAtMost(VOLUME_RAMP_STEPS)
-            activeRingtone.setVolume(initialVolume + (1f - initialVolume) * volumeStep / VOLUME_RAMP_STEPS)
-            if (volumeStep < VOLUME_RAMP_STEPS && activeRingtone.isPlaying) {
+            val volume = initialVolume + (1f - initialVolume) * volumeStep / VOLUME_RAMP_STEPS
+            activePlayer.setVolume(volume, volume)
+            if (volumeStep < VOLUME_RAMP_STEPS && activePlayer.isPlaying) {
                 volumeHandler.postDelayed(this, rampIntervalMs)
             }
         }
@@ -54,7 +61,13 @@ class AlarmRingingActivity : Activity() {
         alarmId = intent.getLongExtra(AlarmReceiver.EXTRA_ALARM_ID, -1L)
         vibrationEnabled = intent.getBooleanExtra(EXTRA_VIBRATION_ENABLED, true)
         val volumePreferences = getSharedPreferences("enral_settings", MODE_PRIVATE)
-        initialVolume = volumePreferences.getInt("alarm_start_volume_percent", 15).coerceIn(5, 50) / 100f
+        maximumAlarmVolume = volumePreferences.getBoolean("maximum_alarm_volume", true)
+        initialVolume = if (maximumAlarmVolume) 1f else volumePreferences.getInt("alarm_start_volume_percent", 15).coerceIn(5, 50) / 100f
+        audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        if (maximumAlarmVolume) {
+            previousAlarmVolume = audioManager?.getStreamVolume(AudioManager.STREAM_ALARM)
+            audioManager?.setStreamVolume(AudioManager.STREAM_ALARM, audioManager?.getStreamMaxVolume(AudioManager.STREAM_ALARM) ?: 0, 0)
+        }
         val rampSeconds = volumePreferences.getInt("alarm_volume_ramp_seconds", 12).coerceIn(5, 60)
         rampIntervalMs = (rampSeconds * 1_000L / VOLUME_RAMP_STEPS).coerceAtLeast(100L)
 
@@ -86,7 +99,7 @@ class AlarmRingingActivity : Activity() {
             gravity = Gravity.CENTER
         }, matchWidth())
         layout.addView(TextView(this).apply {
-            text = "Alarm is ringing\nVolume rises over ${rampSeconds} seconds"
+            text = if (maximumAlarmVolume) "Alarm is ringing\nMaximum alarm volume enabled" else "Alarm is ringing\nVolume rises over ${rampSeconds} seconds"
             textSize = 22f
             gravity = Gravity.CENTER
             setPadding(0, 24, 0, 40)
@@ -150,31 +163,14 @@ class AlarmRingingActivity : Activity() {
 
     private fun startAlarmSoundAndVibration() {
         try {
-            val customUri = intent.getStringExtra(EXTRA_RINGTONE_URI)?.let(Uri::parse)
-            val uri = customUri
+            val first = intent.getStringExtra(EXTRA_RINGTONE_URI)?.let(Uri::parse)
                 ?: RingtoneManager.getActualDefaultRingtoneUri(this, RingtoneManager.TYPE_ALARM)
                 ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
-            if (uri != null) {
-                ringtone = RingtoneManager.getRingtone(this, uri)?.apply {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-                        audioAttributes = AudioAttributes.Builder()
-                            .setUsage(AudioAttributes.USAGE_ALARM)
-                            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                            .build()
-                    }
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                        isLooping = true
-                        volumeStep = 0
-                        setVolume(initialVolume)
-                    }
-                    play()
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                        volumeHandler.postDelayed(volumeRamp, rampIntervalMs)
-                    }
-                }
-            }
+            val second = intent.getStringExtra(EXTRA_RINGTONE_URI_Y)?.takeIf { it.isNotBlank() }?.let(Uri::parse)
+            ringtoneUris = listOfNotNull(first, second).distinct()
+            if (ringtoneUris.isNotEmpty()) playRingtoneAt(0)
         } catch (_: Exception) {
-            // Keep the visual alarm screen available if the selected system tone cannot play.
+            // Keep the visual alarm screen available if a selected sound cannot be opened.
         }
 
         if (!vibrationEnabled) return
@@ -194,13 +190,67 @@ class AlarmRingingActivity : Activity() {
         }
     }
 
+    private fun playRingtoneAt(index: Int) {
+        if (isFinishing || ringtoneUris.isEmpty()) return
+        ringtoneIndex = index % ringtoneUris.size
+        val uri = ringtoneUris[ringtoneIndex]
+        val player = MediaPlayer()
+        try {
+            player.setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_ALARM)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                    .build()
+            )
+            player.setDataSource(this, uri)
+            player.isLooping = ringtoneUris.size == 1
+            player.setOnPreparedListener { prepared ->
+                if (isFinishing) {
+                    prepared.release()
+                    return@setOnPreparedListener
+                }
+                mediaPlayer = prepared
+                val volume = if (maximumAlarmVolume) 1f else initialVolume
+                prepared.setVolume(volume, volume)
+                prepared.start()
+                volumeHandler.removeCallbacks(volumeRamp)
+                volumeStep = 0
+                if (!maximumAlarmVolume && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    volumeHandler.postDelayed(volumeRamp, rampIntervalMs)
+                }
+            }
+            player.setOnCompletionListener { completed ->
+                completed.release()
+                if (mediaPlayer === completed) mediaPlayer = null
+                if (ringtoneUris.size > 1 && !isFinishing) playRingtoneAt((ringtoneIndex + 1) % ringtoneUris.size)
+            }
+            player.setOnErrorListener { failed, _, _ ->
+                failed.release()
+                if (mediaPlayer === failed) mediaPlayer = null
+                true
+            }
+            mediaPlayer = player
+            player.prepareAsync()
+        } catch (_: Exception) {
+            runCatching { player.release() }
+            if (mediaPlayer === player) mediaPlayer = null
+        }
+    }
+
     override fun onDestroy() {
         try {
             unregisterReceiver(finishReceiver)
         } catch (_: IllegalArgumentException) {
         }
         volumeHandler.removeCallbacks(volumeRamp)
-        ringtone?.stop()
+        mediaPlayer?.runCatching { stop() }
+        mediaPlayer?.release()
+        mediaPlayer = null
+        if (maximumAlarmVolume) {
+            previousAlarmVolume?.let { previous ->
+                runCatching { audioManager?.setStreamVolume(AudioManager.STREAM_ALARM, previous, 0) }
+            }
+        }
         vibrator?.cancel()
         super.onDestroy()
     }
@@ -208,6 +258,7 @@ class AlarmRingingActivity : Activity() {
     companion object {
         const val ACTION_FINISH = "com.enralocrain.action.FINISH_RINGING"
         const val EXTRA_RINGTONE_URI = "com.enralocrain.extra.RINGTONE_URI"
+        const val EXTRA_RINGTONE_URI_Y = "com.enralocrain.extra.RINGTONE_URI_Y"
         const val EXTRA_VIBRATION_ENABLED = "com.enralocrain.extra.VIBRATION_ENABLED"
         private const val VOLUME_RAMP_STEPS = 12
     }
