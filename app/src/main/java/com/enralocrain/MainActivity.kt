@@ -12,6 +12,9 @@ import android.media.RingtoneManager
 import android.widget.Toast
 import android.util.Log
 import android.net.Uri
+import android.provider.OpenableColumns
+import java.io.File
+import java.util.UUID
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -84,6 +87,57 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+
+/**
+ * Copies a user-selected audio document into app-private storage.
+ * The resulting file URI remains readable by ENRAL after its temporary document
+ * grant is revoked, and after device restarts.
+ */
+private fun copyAlarmAudioIntoPrivateStorage(context: android.content.Context, sourceUri: Uri): Uri {
+    val resolver = context.contentResolver
+    val displayName = resolver.query(sourceUri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+        ?.use { cursor ->
+            if (cursor.moveToFirst()) cursor.getString(0) else null
+        }.orEmpty()
+    val extension = displayName.substringAfterLast('.', "")
+        .lowercase(Locale.ROOT)
+        .takeIf { it.matches(Regex("[a-z0-9]{1,8}")) }
+        ?: when (resolver.getType(sourceUri)?.lowercase(Locale.ROOT)) {
+            "audio/mpeg" -> "mp3"
+            "audio/mp4", "audio/x-m4a" -> "m4a"
+            "audio/ogg" -> "ogg"
+            "audio/wav", "audio/x-wav" -> "wav"
+            "audio/flac" -> "flac"
+            "audio/aac" -> "aac"
+            else -> "audio"
+        }
+    val directory = File(context.filesDir, "alarm_audio").apply {
+        if (!exists() && !mkdirs()) error("Could not create private audio storage.")
+    }
+    val destination = File(directory, "alarm_${UUID.randomUUID()}.$extension")
+    try {
+        val input = resolver.openInputStream(sourceUri) ?: error("The selected audio file could not be opened.")
+        input.use { source ->
+            destination.outputStream().buffered().use { target ->
+                val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                var totalBytes = 0L
+                while (true) {
+                    val count = source.read(buffer)
+                    if (count < 0) break
+                    totalBytes += count
+                    require(totalBytes <= 50L * 1024L * 1024L) { "Audio file is larger than the 50 MB import limit." }
+                    target.write(buffer, 0, count)
+                }
+                require(totalBytes > 0L) { "The selected audio file is empty." }
+            }
+        }
+        return Uri.fromFile(destination)
+    } catch (error: Exception) {
+        destination.delete()
+        throw error
+    }
+}
+
 private val Ink = Color(0xFF17243B)
 private val Muted = Color(0xFF718096)
 private val Accent = Color(0xFF5267E8)
@@ -128,17 +182,22 @@ private fun AlarmHome() {
         contract = ActivityResultContracts.OpenDocument()
     ) { selectedUri ->
         if (selectedUri != null) {
-            runCatching {
-                context.contentResolver.takePersistableUriPermission(
-                    selectedUri,
-                    Intent.FLAG_GRANT_READ_URI_PERMISSION
-                )
-            }.onFailure {
-                Log.w("EnralRingtonePicker", "Persistent read grant unavailable for selected audio", it)
+            val selectedForY = pickingRingtoneY
+            scope.launch {
+                val copied = runCatching {
+                    withContext(Dispatchers.IO) {
+                        copyAlarmAudioIntoPrivateStorage(context, selectedUri)
+                    }
+                }
+                copied.onSuccess { privateUri ->
+                    if (selectedForY) pendingRingtoneUriY = privateUri.toString()
+                    else pendingRingtoneUri = privateUri.toString()
+                    Toast.makeText(context, "Audio copied into ENRAL storage. Tap Preview to test it.", Toast.LENGTH_LONG).show()
+                }.onFailure { error ->
+                    Log.e("EnralRingtonePicker", "Could not copy selected audio into app storage", error)
+                    Toast.makeText(context, "Audio could not be imported: ${error.localizedMessage ?: "unknown error"}", Toast.LENGTH_LONG).show()
+                }
             }
-            if (pickingRingtoneY) pendingRingtoneUriY = selectedUri.toString()
-            else pendingRingtoneUri = selectedUri.toString()
-            Toast.makeText(context, "Audio file selected. Tap Preview to test it.", Toast.LENGTH_SHORT).show()
         }
     }
     val alarms by dao.observeAll().collectAsState(initial = emptyList())
