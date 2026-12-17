@@ -115,6 +115,8 @@ private fun AlarmHome() {
     val scheduler = remember { AlarmScheduler(context) }
     val scope = rememberCoroutineScope()
     var pendingRingtoneUri by remember { mutableStateOf<String?>(null) }
+    var pendingRingtoneUriY by remember { mutableStateOf<String?>(null) }
+    var pickingRingtoneY by remember { mutableStateOf(false) }
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
         onResult = { }
@@ -123,9 +125,10 @@ private fun AlarmHome() {
         contract = ActivityResultContracts.StartActivityForResult()
     ) { result ->
         if (result.resultCode == android.app.Activity.RESULT_OK) {
-            pendingRingtoneUri = result.data
+            val selectedUri = result.data
                 ?.getParcelableExtra<Uri>(RingtoneManager.EXTRA_RINGTONE_PICKED_URI)
                 ?.toString()
+            if (pickingRingtoneY) pendingRingtoneUriY = selectedUri else pendingRingtoneUri = selectedUri
         }
     }
     val alarms by dao.observeAll().collectAsState(initial = emptyList())
@@ -148,6 +151,7 @@ private fun AlarmHome() {
     var showConflictDialog by remember { mutableStateOf(false) }
     var editingAlarm by remember { mutableStateOf<AlarmEntity?>(null) }
     var defaultVibration by remember { mutableStateOf(context.getSharedPreferences("enral_settings", 0).getBoolean("default_vibration", true)) }
+    var maximumAlarmVolume by remember { mutableStateOf(context.getSharedPreferences("enral_settings", 0).getBoolean("maximum_alarm_volume", true)) }
     var alarmStartVolume by remember { mutableStateOf(context.getSharedPreferences("enral_settings", 0).getInt("alarm_start_volume_percent", 15).coerceIn(5, 50).toFloat()) }
     var alarmRampDuration by remember { mutableStateOf(context.getSharedPreferences("enral_settings", 0).getInt("alarm_volume_ramp_seconds", 12).coerceIn(5, 60).toFloat()) }
     var defaultSnoozeMinutes by remember { mutableStateOf(context.getSharedPreferences("enral_settings", 0).getInt(SnoozeReceiver.KEY_DEFAULT_SNOOZE_MINUTES, SnoozeReceiver.DEFAULT_SNOOZE_MINUTES).coerceIn(5, 30).toFloat()) }
@@ -392,7 +396,7 @@ private fun AlarmHome() {
         }
     }
 
-    fun saveAlarm(label: String, triggerAt: Long, repeatType: String, ringtoneUri: String?, vibrationEnabled: Boolean, repeatDays: String = "", repeatInterval: Int = 1, existingId: Long = 0L, category: String = "Personal") {
+    fun saveAlarm(label: String, triggerAt: Long, repeatType: String, ringtoneUri: String?, vibrationEnabled: Boolean, repeatDays: String = "", repeatInterval: Int = 1, existingId: Long = 0L, category: String = "Personal", ringtoneUriY: String? = null) {
         scope.launch {
             val weekdayKeys = mapOf(
                 Calendar.MONDAY to "MON", Calendar.TUESDAY to "TUE",
@@ -424,6 +428,7 @@ private fun AlarmHome() {
                         repeatDays = repeatDays,
                         repeatInterval = repeatInterval.coerceIn(1, 365),
                         ringtoneUri = ringtoneUri,
+                        ringtoneUriY = ringtoneUriY,
                         vibrationEnabled = vibrationEnabled,
                         recurrenceDayOfMonth = anchorDay,
                         recurrenceMonth = anchorMonth,
@@ -441,6 +446,7 @@ private fun AlarmHome() {
                     repeatDays = repeatDays,
                     repeatInterval = repeatInterval.coerceIn(1, 365),
                     ringtoneUri = ringtoneUri,
+                    ringtoneUriY = ringtoneUriY,
                     vibrationEnabled = vibrationEnabled,
                     recurrenceDayOfMonth = anchorDay,
                     recurrenceMonth = anchorMonth,
@@ -653,6 +659,7 @@ private fun AlarmHome() {
                     onEdit = {
                         editingAlarm = alarm
                         pendingRingtoneUri = alarm.ringtoneUri
+                        pendingRingtoneUriY = alarm.ringtoneUriY
                         showCreateDialog = true
                     },
                     onDelete = {
@@ -681,21 +688,34 @@ private fun AlarmHome() {
             initialAlarm = editingAlarm,
             defaultVibration = defaultVibration,
             ringtoneUri = pendingRingtoneUri,
-            onDismiss = { showCreateDialog = false; editingAlarm = null },
-            onSave = { label, triggerAt, repeatType, repeatDays, repeatInterval, ringtoneUri, vibrationEnabled, category ->
+            ringtoneUriY = pendingRingtoneUriY,
+            onDismiss = { showCreateDialog = false; editingAlarm = null; pendingRingtoneUri = null; pendingRingtoneUriY = null },
+            onSave = { label, triggerAt, repeatType, repeatDays, repeatInterval, ringtoneUri, ringtoneUriY, vibrationEnabled, category ->
                 val oldId = editingAlarm?.id ?: 0L
                 if (oldId != 0L) scheduler.cancel(oldId)
-                saveAlarm(label, triggerAt, repeatType, ringtoneUri, vibrationEnabled, repeatDays, repeatInterval, oldId, category)
+                saveAlarm(label, triggerAt, repeatType, ringtoneUri, vibrationEnabled, repeatDays, repeatInterval, oldId, category, ringtoneUriY)
                 showCreateDialog = false
                 editingAlarm = null
             },
-            onPickRingtone = {
+            onPickRingtoneX = {
+                pickingRingtoneY = false
                 val pickIntent = Intent(RingtoneManager.ACTION_RINGTONE_PICKER).apply {
                     putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, RingtoneManager.TYPE_ALARM)
                     putExtra(RingtoneManager.EXTRA_RINGTONE_TITLE, "Choose alarm sound")
                     putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, false)
                     putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, true)
                     pendingRingtoneUri?.let { putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, Uri.parse(it)) }
+                }
+                ringtonePickerLauncher.launch(pickIntent)
+            },
+            onPickRingtoneY = {
+                pickingRingtoneY = true
+                val pickIntent = Intent(RingtoneManager.ACTION_RINGTONE_PICKER).apply {
+                    putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, RingtoneManager.TYPE_ALARM)
+                    putExtra(RingtoneManager.EXTRA_RINGTONE_TITLE, "Choose second alarm sound")
+                    putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, false)
+                    putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, true)
+                    pendingRingtoneUriY?.let { putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, Uri.parse(it)) }
                 }
                 ringtonePickerLauncher.launch(pickIntent)
             }
@@ -781,7 +801,18 @@ private fun AlarmHome() {
                     OutlinedButton(onClick = { showHealthDialog = true }, modifier = Modifier.fillMaxWidth()) {                        Text("Alarm Health & Permissions")
                     }
                     androidx.compose.material3.HorizontalDivider()
-                    Text("GRADUAL ALARM VOLUME", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Text("ALARM VOLUME", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Maximum volume by default", color = Ink, fontWeight = FontWeight.SemiBold)
+                            Text("Sets the alarm audio stream to its maximum while ringing, then restores the previous level.", color = Muted, fontSize = 12.sp)
+                        }
+                        Switch(checked = maximumAlarmVolume, onCheckedChange = {
+                            maximumAlarmVolume = it
+                            context.getSharedPreferences("enral_settings", 0).edit().putBoolean("maximum_alarm_volume", it).apply()
+                        })
+                    }
+                    Text("GRADUAL VOLUME (used when maximum mode is OFF)", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                     Text("Starting volume: ${alarmStartVolume.toInt()}%", color = Ink, fontSize = 13.sp)
                     Slider(value = alarmStartVolume, onValueChange = {
                         alarmStartVolume = it
@@ -1014,9 +1045,11 @@ private fun CreateAlarmDialog(
     initialAlarm: AlarmEntity?,
     defaultVibration: Boolean,
     ringtoneUri: String?,
+    ringtoneUriY: String?,
     onDismiss: () -> Unit,
-    onSave: (String, Long, String, String, Int, String?, Boolean, String) -> Unit,
-    onPickRingtone: () -> Unit
+    onSave: (String, Long, String, String, Int, String?, String?, Boolean, String) -> Unit,
+    onPickRingtoneX: () -> Unit,
+    onPickRingtoneY: () -> Unit
 ) {
     val context = LocalContext.current
     var label by remember(initialAlarm?.id) { mutableStateOf(initialAlarm?.label.orEmpty()) }
@@ -1123,12 +1156,14 @@ private fun CreateAlarmDialog(
                         modifier = Modifier.weight(1f)
                     ) { Text("TIME\n$timeText", fontSize = 11.sp) }
                 }
-                Text("ALARM SOUND", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                OutlinedButton(onClick = {
-                    onPickRingtone()
-                }, modifier = Modifier.fillMaxWidth()) {
-                    Text(if (ringtoneUri == null) "♫  System default alarm sound" else "♫  Custom ringtone selected")
+                Text("DUAL ALARM SOUND", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                OutlinedButton(onClick = onPickRingtoneX, modifier = Modifier.fillMaxWidth()) {
+                    Text(if (ringtoneUri == null) "♫  Ringtone X • System default" else "♫  Ringtone X • Custom selected")
                 }
+                OutlinedButton(onClick = onPickRingtoneY, modifier = Modifier.fillMaxWidth()) {
+                    Text(if (ringtoneUriY == null) "♫  Ringtone Y • Not selected (optional)" else "♫  Ringtone Y • Custom selected")
+                }
+                Text("When Y is selected, the complete X and Y sounds alternate until you dismiss the alarm.", color = Muted, fontSize = 11.sp)
                 Text("VIBRATION", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                     Text(if (vibrationEnabled) "Vibration on" else "Vibration off", modifier = Modifier.weight(1f), color = Ink)
@@ -1189,7 +1224,7 @@ private fun CreateAlarmDialog(
                     if (selectedAt <= System.currentTimeMillis()) error = "Please choose a future date and time."
                     else if (repeatType == "WEEKLY" && selectedDays.isEmpty()) error = "Select at least one weekday."
                     else if (category.isBlank()) error = "Enter a category name."
-                    else onSave(label.trim(), selectedAt, repeatType, selectedDays.sorted().joinToString(","), repeatInterval, ringtoneUri, vibrationEnabled, category.trim())
+                    else onSave(label.trim(), selectedAt, repeatType, selectedDays.sorted().joinToString(","), repeatInterval, ringtoneUri, ringtoneUriY, vibrationEnabled, category.trim())
                 },
                 shape = RoundedCornerShape(12.dp)
             ) { Text(if (initialAlarm == null) "Save alarm" else "Update alarm") }
