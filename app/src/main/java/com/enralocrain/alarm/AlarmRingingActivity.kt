@@ -243,7 +243,7 @@ class AlarmRingingActivity : Activity() {
         } catch (_: IllegalArgumentException) {
         }
         volumeHandler.removeCallbacks(volumeRamp)
-        mediaPlayer?.runCatching { stop() }
+        runCatching { mediaPlayer?.stop() }
         mediaPlayer?.release()
         mediaPlayer = null
         if (maximumAlarmVolume) {
