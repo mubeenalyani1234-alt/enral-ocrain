@@ -14,6 +14,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.VibrationEffect
+import android.util.Log
 import android.os.Vibrator
 import android.view.Gravity
 import android.view.WindowManager
@@ -26,6 +27,7 @@ class AlarmRingingActivity : Activity() {
     private var mediaPlayer: MediaPlayer? = null
     private var ringtoneUris: List<Uri> = emptyList()
     private var ringtoneIndex = 0
+    private var defaultFallbackAttempted = false
     private val failedRingtoneIndices = mutableSetOf<Int>()
     private var volumeRestorePending = false
     private var maximumAlarmVolume = true
@@ -167,8 +169,9 @@ class AlarmRingingActivity : Activity() {
             val second = intent.getStringExtra(EXTRA_RINGTONE_URI_Y)?.takeIf { it.isNotBlank() }?.let(Uri::parse)
             ringtoneUris = listOfNotNull(first, second).distinct()
             if (ringtoneUris.isNotEmpty()) playRingtoneAt(0)
-        } catch (_: Exception) {
-            // Keep the visual alarm screen available if a selected sound cannot be opened.
+        } catch (error: Exception) {
+            Log.e(TAG, "Could not initialise alarm audio", error)
+            startDefaultRingtoneFallback()
         }
 
         if (!vibrationEnabled) return
@@ -194,7 +197,10 @@ class AlarmRingingActivity : Activity() {
         val nextPlayableIndex = (0 until ringtoneUris.size)
             .map { (startIndex + it).mod(ringtoneUris.size) }
             .firstOrNull { it !in failedRingtoneIndices }
-            ?: return
+            ?: run {
+                startDefaultRingtoneFallback()
+                return
+            }
 
         ringtoneIndex = nextPlayableIndex
         val uri = ringtoneUris[ringtoneIndex]
@@ -239,12 +245,29 @@ class AlarmRingingActivity : Activity() {
             }
             mediaPlayer = player
             player.prepareAsync()
-        } catch (_: Exception) {
+        } catch (error: Exception) {
+            Log.e(TAG, "Unable to prepare selected alarm audio", error)
             failedRingtoneIndices.add(ringtoneIndex)
             runCatching { player.release() }
             if (mediaPlayer === player) mediaPlayer = null
             if (!isFinishing) playRingtoneAt((ringtoneIndex + 1).mod(ringtoneUris.size))
         }
+    }
+
+    private fun startDefaultRingtoneFallback() {
+        if (isFinishing || defaultFallbackAttempted) return
+        defaultFallbackAttempted = true
+        val fallback = RingtoneManager.getActualDefaultRingtoneUri(this, RingtoneManager.TYPE_ALARM)
+            ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+        if (fallback == null || ringtoneUris.contains(fallback)) {
+            Log.e(TAG, "No playable selected ringtone and no distinct system alarm fallback is available")
+            return
+        }
+        Log.w(TAG, "Selected ringtone playback failed; falling back to system alarm sound")
+        ringtoneUris = listOf(fallback)
+        failedRingtoneIndices.clear()
+        ringtoneIndex = 0
+        playRingtoneAt(0)
     }
 
     override fun onDestroy() {
@@ -267,5 +290,6 @@ class AlarmRingingActivity : Activity() {
         const val EXTRA_RINGTONE_URI_Y = "com.enralocrain.extra.RINGTONE_URI_Y"
         const val EXTRA_VIBRATION_ENABLED = "com.enralocrain.extra.VIBRATION_ENABLED"
         private const val VOLUME_RAMP_STEPS = 12
+        private const val TAG = "EnralAlarmAudio"
     }
 }
