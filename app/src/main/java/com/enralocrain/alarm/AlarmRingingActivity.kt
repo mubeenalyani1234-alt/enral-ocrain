@@ -26,6 +26,7 @@ class AlarmRingingActivity : Activity() {
     private var mediaPlayer: MediaPlayer? = null
     private var ringtoneUris: List<Uri> = emptyList()
     private var ringtoneIndex = 0
+    private val failedRingtoneIndices = mutableSetOf<Int>()
     private var volumeRestorePending = false
     private var maximumAlarmVolume = true
     private var vibrator: Vibrator? = null
@@ -189,7 +190,13 @@ class AlarmRingingActivity : Activity() {
 
     private fun playRingtoneAt(index: Int) {
         if (isFinishing || ringtoneUris.isEmpty()) return
-        ringtoneIndex = index % ringtoneUris.size
+        val startIndex = index.mod(ringtoneUris.size)
+        val nextPlayableIndex = (0 until ringtoneUris.size)
+            .map { (startIndex + it).mod(ringtoneUris.size) }
+            .firstOrNull { it !in failedRingtoneIndices }
+            ?: return
+
+        ringtoneIndex = nextPlayableIndex
         val uri = ringtoneUris[ringtoneIndex]
         val player = MediaPlayer()
         try {
@@ -219,18 +226,24 @@ class AlarmRingingActivity : Activity() {
             player.setOnCompletionListener { completed ->
                 completed.release()
                 if (mediaPlayer === completed) mediaPlayer = null
-                if (!isFinishing) RingtoneSequence.nextIndex(ringtoneIndex, ringtoneUris.size)?.let(::playRingtoneAt)
+                if (!isFinishing) {
+                    RingtoneSequence.nextIndex(ringtoneIndex, ringtoneUris.size)?.let(::playRingtoneAt)
+                }
             }
             player.setOnErrorListener { failed, _, _ ->
+                failedRingtoneIndices.add(ringtoneIndex)
                 failed.release()
                 if (mediaPlayer === failed) mediaPlayer = null
+                if (!isFinishing) playRingtoneAt((ringtoneIndex + 1).mod(ringtoneUris.size))
                 true
             }
             mediaPlayer = player
             player.prepareAsync()
         } catch (_: Exception) {
+            failedRingtoneIndices.add(ringtoneIndex)
             runCatching { player.release() }
             if (mediaPlayer === player) mediaPlayer = null
+            if (!isFinishing) playRingtoneAt((ringtoneIndex + 1).mod(ringtoneUris.size))
         }
     }
 
