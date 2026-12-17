@@ -696,6 +696,8 @@ private fun AlarmHome() {
                 saveAlarm(label, triggerAt, repeatType, ringtoneUri, vibrationEnabled, repeatDays, repeatInterval, oldId, category, ringtoneUriY)
                 showCreateDialog = false
                 editingAlarm = null
+                pendingRingtoneUri = null
+                pendingRingtoneUriY = null
             },
             onPickRingtoneX = {
                 pickingRingtoneY = false
