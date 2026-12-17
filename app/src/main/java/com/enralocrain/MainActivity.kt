@@ -7,10 +7,14 @@ import android.content.pm.PackageManager
 import android.content.Intent
 import android.app.AlarmManager
 import android.provider.Settings
+import android.media.MediaPlayer
 import android.media.RingtoneManager
 import android.widget.Toast
 import android.util.Log
 import android.net.Uri
+import android.provider.OpenableColumns
+import java.io.File
+import java.util.UUID
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -50,6 +54,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -82,6 +87,57 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+
+/**
+ * Copies a user-selected audio document into app-private storage.
+ * The resulting file URI remains readable by ENRAL after its temporary document
+ * grant is revoked, and after device restarts.
+ */
+private fun copyAlarmAudioIntoPrivateStorage(context: android.content.Context, sourceUri: Uri): Uri {
+    val resolver = context.contentResolver
+    val displayName = resolver.query(sourceUri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+        ?.use { cursor ->
+            if (cursor.moveToFirst()) cursor.getString(0) else null
+        }.orEmpty()
+    val extension = displayName.substringAfterLast('.', "")
+        .lowercase(Locale.ROOT)
+        .takeIf { it.matches(Regex("[a-z0-9]{1,8}")) }
+        ?: when (resolver.getType(sourceUri)?.lowercase(Locale.ROOT)) {
+            "audio/mpeg" -> "mp3"
+            "audio/mp4", "audio/x-m4a" -> "m4a"
+            "audio/ogg" -> "ogg"
+            "audio/wav", "audio/x-wav" -> "wav"
+            "audio/flac" -> "flac"
+            "audio/aac" -> "aac"
+            else -> "audio"
+        }
+    val directory = File(context.filesDir, "alarm_audio").apply {
+        if (!exists() && !mkdirs()) error("Could not create private audio storage.")
+    }
+    val destination = File(directory, "alarm_${UUID.randomUUID()}.$extension")
+    try {
+        val input = resolver.openInputStream(sourceUri) ?: error("The selected audio file could not be opened.")
+        input.use { source ->
+            destination.outputStream().buffered().use { target ->
+                val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                var totalBytes = 0L
+                while (true) {
+                    val count = source.read(buffer)
+                    if (count < 0) break
+                    totalBytes += count
+                    require(totalBytes <= 50L * 1024L * 1024L) { "Audio file is larger than the 50 MB import limit." }
+                    target.write(buffer, 0, count)
+                }
+                require(totalBytes > 0L) { "The selected audio file is empty." }
+            }
+        }
+        return Uri.fromFile(destination)
+    } catch (error: Exception) {
+        destination.delete()
+        throw error
+    }
+}
+
 private val Ink = Color(0xFF17243B)
 private val Muted = Color(0xFF718096)
 private val Accent = Color(0xFF5267E8)
@@ -92,6 +148,7 @@ private val PaleBlue = Color(0xFFE9EDFF)
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        com.enralocrain.alarm.AlarmVolumeRecovery.restoreIfPending(this)
         setContent {
             MaterialTheme {
                 Surface(modifier = Modifier.fillMaxSize(), color = Page) {
@@ -115,17 +172,32 @@ private fun AlarmHome() {
     val scheduler = remember { AlarmScheduler(context) }
     val scope = rememberCoroutineScope()
     var pendingRingtoneUri by remember { mutableStateOf<String?>(null) }
+    var pendingRingtoneUriY by remember { mutableStateOf<String?>(null) }
+    var pickingRingtoneY by remember { mutableStateOf(false) }
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
         onResult = { }
     )
-    val ringtonePickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.StartActivityForResult()
-    ) { result ->
-        if (result.resultCode == android.app.Activity.RESULT_OK) {
-            pendingRingtoneUri = result.data
-                ?.getParcelableExtra<Uri>(RingtoneManager.EXTRA_RINGTONE_PICKED_URI)
-                ?.toString()
+    val audioFilePickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { selectedUri ->
+        if (selectedUri != null) {
+            val selectedForY = pickingRingtoneY
+            scope.launch {
+                val copied = runCatching {
+                    withContext(Dispatchers.IO) {
+                        copyAlarmAudioIntoPrivateStorage(context, selectedUri)
+                    }
+                }
+                copied.onSuccess { privateUri ->
+                    if (selectedForY) pendingRingtoneUriY = privateUri.toString()
+                    else pendingRingtoneUri = privateUri.toString()
+                    Toast.makeText(context, "Audio copied into ENRAL storage. Tap Preview to test it.", Toast.LENGTH_LONG).show()
+                }.onFailure { error ->
+                    Log.e("EnralRingtonePicker", "Could not copy selected audio into app storage", error)
+                    Toast.makeText(context, "Audio could not be imported: ${error.localizedMessage ?: "unknown error"}", Toast.LENGTH_LONG).show()
+                }
+            }
         }
     }
     val alarms by dao.observeAll().collectAsState(initial = emptyList())
@@ -148,6 +220,7 @@ private fun AlarmHome() {
     var showConflictDialog by remember { mutableStateOf(false) }
     var editingAlarm by remember { mutableStateOf<AlarmEntity?>(null) }
     var defaultVibration by remember { mutableStateOf(context.getSharedPreferences("enral_settings", 0).getBoolean("default_vibration", true)) }
+    var maximumAlarmVolume by remember { mutableStateOf(context.getSharedPreferences("enral_settings", 0).getBoolean("maximum_alarm_volume", true)) }
     var alarmStartVolume by remember { mutableStateOf(context.getSharedPreferences("enral_settings", 0).getInt("alarm_start_volume_percent", 15).coerceIn(5, 50).toFloat()) }
     var alarmRampDuration by remember { mutableStateOf(context.getSharedPreferences("enral_settings", 0).getInt("alarm_volume_ramp_seconds", 12).coerceIn(5, 60).toFloat()) }
     var defaultSnoozeMinutes by remember { mutableStateOf(context.getSharedPreferences("enral_settings", 0).getInt(SnoozeReceiver.KEY_DEFAULT_SNOOZE_MINUTES, SnoozeReceiver.DEFAULT_SNOOZE_MINUTES).coerceIn(5, 30).toFloat()) }
@@ -392,48 +465,30 @@ private fun AlarmHome() {
         }
     }
 
-    fun saveAlarm(label: String, triggerAt: Long, repeatType: String, ringtoneUri: String?, vibrationEnabled: Boolean, repeatDays: String = "", repeatInterval: Int = 1, existingId: Long = 0L, category: String = "Personal") {
+    fun saveAlarm(label: String, triggerAt: Long, repeatType: String, ringtoneUri: String?, vibrationEnabled: Boolean, repeatDays: String = "", repeatInterval: Int = 1, existingId: Long = 0L, category: String = "Personal", ringtoneUriY: String? = null) {
         scope.launch {
-            val weekdayKeys = mapOf(
-                Calendar.MONDAY to "MON", Calendar.TUESDAY to "TUE",
-                Calendar.WEDNESDAY to "WED", Calendar.THURSDAY to "THU",
-                Calendar.FRIDAY to "FRI", Calendar.SATURDAY to "SAT", Calendar.SUNDAY to "SUN"
-            )
-            val effectiveTriggerAt = Calendar.getInstance().apply {
-                timeInMillis = triggerAt
-                if (repeatType == "WEEKLY" && repeatDays.isNotBlank()) {
-                    val selected = repeatDays.split(",").toSet()
-                    var attempts = 0
-                    while ((weekdayKeys[get(Calendar.DAY_OF_WEEK)] ?: "") !in selected && attempts < 7) {
-                        add(Calendar.DAY_OF_YEAR, 1)
-                        attempts++
-                    }
-                }
-            }.timeInMillis
-            val anchorCalendar = Calendar.getInstance().apply { timeInMillis = effectiveTriggerAt }
-            val anchorDay = anchorCalendar.get(Calendar.DAY_OF_MONTH)
-            val anchorMonth = anchorCalendar.get(Calendar.MONTH)
-            val newId = withContext(Dispatchers.IO) {
-                dao.upsert(
-                    AlarmEntity(
-                        id = existingId,
-                        label = label,
-                        triggerAtMillis = effectiveTriggerAt,
-                        enabled = true,
-                        repeatType = repeatType,
-                        repeatDays = repeatDays,
-                        repeatInterval = repeatInterval.coerceIn(1, 365),
-                        ringtoneUri = ringtoneUri,
-                        vibrationEnabled = vibrationEnabled,
-                        recurrenceDayOfMonth = anchorDay,
-                        recurrenceMonth = anchorMonth,
-                        category = category
-                    )
+            try {
+                val weekdayKeys = mapOf(
+                    Calendar.MONDAY to "MON", Calendar.TUESDAY to "TUE",
+                    Calendar.WEDNESDAY to "WED", Calendar.THURSDAY to "THU",
+                    Calendar.FRIDAY to "FRI", Calendar.SATURDAY to "SAT", Calendar.SUNDAY to "SUN"
                 )
-            }
-            scheduler.schedule(
-                AlarmEntity(
-                    id = if (existingId != 0L) existingId else newId,
+                val effectiveTriggerAt = Calendar.getInstance().apply {
+                    timeInMillis = triggerAt
+                    if (repeatType == "WEEKLY" && repeatDays.isNotBlank()) {
+                        val selected = repeatDays.split(",").toSet()
+                        var attempts = 0
+                        while ((weekdayKeys[get(Calendar.DAY_OF_WEEK)] ?: "") !in selected && attempts < 7) {
+                            add(Calendar.DAY_OF_YEAR, 1)
+                            attempts++
+                        }
+                    }
+                }.timeInMillis
+                val anchorCalendar = Calendar.getInstance().apply { timeInMillis = effectiveTriggerAt }
+                val anchorDay = anchorCalendar.get(Calendar.DAY_OF_MONTH)
+                val anchorMonth = anchorCalendar.get(Calendar.MONTH)
+                val alarm = AlarmEntity(
+                    id = existingId,
                     label = label,
                     triggerAtMillis = effectiveTriggerAt,
                     enabled = true,
@@ -441,13 +496,26 @@ private fun AlarmHome() {
                     repeatDays = repeatDays,
                     repeatInterval = repeatInterval.coerceIn(1, 365),
                     ringtoneUri = ringtoneUri,
+                    ringtoneUriY = ringtoneUriY,
                     vibrationEnabled = vibrationEnabled,
                     recurrenceDayOfMonth = anchorDay,
                     recurrenceMonth = anchorMonth,
                     category = category
                 )
-            )
-            UpcomingAlarmWidgetProvider.refresh(context)
+                val newId = withContext(Dispatchers.IO) { dao.upsert(alarm) }
+                val savedAlarm = alarm.copy(id = if (existingId != 0L) existingId else newId)
+                val schedulingError = runCatching { scheduler.schedule(savedAlarm) }.exceptionOrNull()
+                UpcomingAlarmWidgetProvider.refresh(context)
+                if (schedulingError == null) {
+                    Toast.makeText(context, "Alarm saved and scheduled", Toast.LENGTH_LONG).show()
+                } else {
+                    Log.e("EnralMainActivity", "Alarm saved but scheduling failed (id=${savedAlarm.id})", schedulingError)
+                    Toast.makeText(context, "Alarm saved, but scheduling failed: ${schedulingError.localizedMessage ?: "check exact-alarm permission"}", Toast.LENGTH_LONG).show()
+                }
+            } catch (error: Exception) {
+                Log.e("EnralMainActivity", "Could not save alarm", error)
+                Toast.makeText(context, "Alarm was not saved: ${error.localizedMessage ?: error.javaClass.simpleName}", Toast.LENGTH_LONG).show()
+            }
         }
     }
 
@@ -653,6 +721,7 @@ private fun AlarmHome() {
                     onEdit = {
                         editingAlarm = alarm
                         pendingRingtoneUri = alarm.ringtoneUri
+                        pendingRingtoneUriY = alarm.ringtoneUriY
                         showCreateDialog = true
                     },
                     onDelete = {
@@ -681,23 +750,24 @@ private fun AlarmHome() {
             initialAlarm = editingAlarm,
             defaultVibration = defaultVibration,
             ringtoneUri = pendingRingtoneUri,
-            onDismiss = { showCreateDialog = false; editingAlarm = null },
-            onSave = { label, triggerAt, repeatType, repeatDays, repeatInterval, ringtoneUri, vibrationEnabled, category ->
+            ringtoneUriY = pendingRingtoneUriY,
+            onDismiss = { showCreateDialog = false; editingAlarm = null; pendingRingtoneUri = null; pendingRingtoneUriY = null },
+            onSave = { label, triggerAt, repeatType, repeatDays, repeatInterval, ringtoneUri, ringtoneUriY, vibrationEnabled, category ->
                 val oldId = editingAlarm?.id ?: 0L
                 if (oldId != 0L) scheduler.cancel(oldId)
-                saveAlarm(label, triggerAt, repeatType, ringtoneUri, vibrationEnabled, repeatDays, repeatInterval, oldId, category)
+                saveAlarm(label, triggerAt, repeatType, ringtoneUri, vibrationEnabled, repeatDays, repeatInterval, oldId, category, ringtoneUriY)
                 showCreateDialog = false
                 editingAlarm = null
+                pendingRingtoneUri = null
+                pendingRingtoneUriY = null
             },
-            onPickRingtone = {
-                val pickIntent = Intent(RingtoneManager.ACTION_RINGTONE_PICKER).apply {
-                    putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, RingtoneManager.TYPE_ALARM)
-                    putExtra(RingtoneManager.EXTRA_RINGTONE_TITLE, "Choose alarm sound")
-                    putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, false)
-                    putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, true)
-                    pendingRingtoneUri?.let { putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, Uri.parse(it)) }
-                }
-                ringtonePickerLauncher.launch(pickIntent)
+            onPickRingtoneX = {
+                pickingRingtoneY = false
+                audioFilePickerLauncher.launch(arrayOf("audio/*"))
+            },
+            onPickRingtoneY = {
+                pickingRingtoneY = true
+                audioFilePickerLauncher.launch(arrayOf("audio/*"))
             }
         )
     }
@@ -781,7 +851,18 @@ private fun AlarmHome() {
                     OutlinedButton(onClick = { showHealthDialog = true }, modifier = Modifier.fillMaxWidth()) {                        Text("Alarm Health & Permissions")
                     }
                     androidx.compose.material3.HorizontalDivider()
-                    Text("GRADUAL ALARM VOLUME", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Text("ALARM VOLUME", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Maximum volume by default", color = Ink, fontWeight = FontWeight.SemiBold)
+                            Text("Sets the alarm audio stream to its maximum while ringing, then restores the previous level.", color = Muted, fontSize = 12.sp)
+                        }
+                        Switch(checked = maximumAlarmVolume, onCheckedChange = {
+                            maximumAlarmVolume = it
+                            context.getSharedPreferences("enral_settings", 0).edit().putBoolean("maximum_alarm_volume", it).apply()
+                        })
+                    }
+                    Text("GRADUAL VOLUME (used when maximum mode is OFF)", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                     Text("Starting volume: ${alarmStartVolume.toInt()}%", color = Ink, fontSize = 13.sp)
                     Slider(value = alarmStartVolume, onValueChange = {
                         alarmStartVolume = it
@@ -1014,9 +1095,11 @@ private fun CreateAlarmDialog(
     initialAlarm: AlarmEntity?,
     defaultVibration: Boolean,
     ringtoneUri: String?,
+    ringtoneUriY: String?,
     onDismiss: () -> Unit,
-    onSave: (String, Long, String, String, Int, String?, Boolean, String) -> Unit,
-    onPickRingtone: () -> Unit
+    onSave: (String, Long, String, String, Int, String?, String?, Boolean, String) -> Unit,
+    onPickRingtoneX: () -> Unit,
+    onPickRingtoneY: () -> Unit
 ) {
     val context = LocalContext.current
     var label by remember(initialAlarm?.id) { mutableStateOf(initialAlarm?.label.orEmpty()) }
@@ -1036,6 +1119,94 @@ private fun CreateAlarmDialog(
             ?.takeIf { it.isNotEmpty() } ?: setOf(weekdayKeys[initialWeekday] ?: "MON"))
     }
     var error by remember { mutableStateOf<String?>(null) }
+    var previewPlayer by remember { mutableStateOf<MediaPlayer?>(null) }
+    var previewingRingtone by remember { mutableStateOf<String?>(null) }
+
+    fun stopRingtonePreview() {
+        val oldPlayer = previewPlayer
+        previewPlayer = null
+        previewingRingtone = null
+        if (oldPlayer != null) {
+            runCatching { if (oldPlayer.isPlaying) oldPlayer.stop() }
+            runCatching { oldPlayer.reset() }
+            runCatching { oldPlayer.release() }
+        }
+    }
+
+    fun previewAlarmSound(selectedUri: String?, label: String) {
+        stopRingtonePreview()
+        val uri = selectedUri?.let(Uri::parse)
+            ?: RingtoneManager.getActualDefaultRingtoneUri(context, RingtoneManager.TYPE_ALARM)
+            ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+        if (uri == null) {
+            Toast.makeText(context, "No alarm ringtone is available on this phone.", Toast.LENGTH_LONG).show()
+            return
+        }
+
+        val player = MediaPlayer()
+        previewPlayer = player
+        try {
+            player.setAudioAttributes(
+                android.media.AudioAttributes.Builder()
+                    .setUsage(android.media.AudioAttributes.USAGE_ALARM)
+                    .setContentType(android.media.AudioAttributes.CONTENT_TYPE_MUSIC)
+                    .build()
+            )
+            player.setDataSource(context, uri)
+            player.setOnPreparedListener { prepared ->
+                if (previewPlayer !== prepared) {
+                    runCatching { prepared.release() }
+                    return@setOnPreparedListener
+                }
+                prepared.setVolume(1f, 1f)
+                prepared.start()
+                previewingRingtone = label
+            }
+            player.setOnCompletionListener { completed ->
+                if (previewPlayer === completed) {
+                    previewPlayer = null
+                    previewingRingtone = null
+                }
+                runCatching { completed.release() }
+            }
+            player.setOnErrorListener { failed, what, extra ->
+                if (previewPlayer === failed) {
+                    previewPlayer = null
+                    previewingRingtone = null
+                }
+                runCatching { failed.release() }
+                Toast.makeText(
+                    context,
+                    "Preview failed (audio error $what/$extra). Check the selected ringtone.",
+                    Toast.LENGTH_LONG
+                ).show()
+                true
+            }
+            player.prepareAsync()
+        } catch (error: Exception) {
+            if (previewPlayer === player) {
+                previewPlayer = null
+                previewingRingtone = null
+            }
+            runCatching { player.release() }
+            Toast.makeText(
+                context,
+                "Preview failed: ${error.localizedMessage ?: error.javaClass.simpleName}",
+                Toast.LENGTH_LONG
+            ).show()
+            Log.e("EnralRingtonePreview", "Could not preview selected ringtone", error)
+        }
+    }
+
+    DisposableEffect(previewPlayer) {
+        onDispose {
+            val player = previewPlayer
+            if (player != null) {
+                runCatching { if (player.isPlaying) player.stop() }
+                runCatching { player.release() }
+            }
+        }
+    }
 
     val dateText = SimpleDateFormat("EEE, d MMM yyyy", Locale.getDefault()).format(Date(selectedAt))
     val timeText = SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(selectedAt))
@@ -1123,12 +1294,30 @@ private fun CreateAlarmDialog(
                         modifier = Modifier.weight(1f)
                     ) { Text("TIME\n$timeText", fontSize = 11.sp) }
                 }
-                Text("ALARM SOUND", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                OutlinedButton(onClick = {
-                    onPickRingtone()
-                }, modifier = Modifier.fillMaxWidth()) {
-                    Text(if (ringtoneUri == null) "♫  System default alarm sound" else "♫  Custom ringtone selected")
+                Text("DUAL ALARM SOUND", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                OutlinedButton(onClick = onPickRingtoneX, modifier = Modifier.fillMaxWidth()) {
+                    Text(if (ringtoneUri == null) "♫  Ringtone X • System default" else "♫  Ringtone X • Custom selected")
                 }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    OutlinedButton(
+                        onClick = { previewAlarmSound(ringtoneUri, "X") },
+                        modifier = Modifier.weight(1f)
+                    ) { Text(if (previewingRingtone == "X") "Playing X…" else "▶ Preview X") }
+                    OutlinedButton(
+                        onClick = { previewAlarmSound(ringtoneUriY, "Y") },
+                        modifier = Modifier.weight(1f),
+                        enabled = ringtoneUriY != null
+                    ) { Text(if (previewingRingtone == "Y") "Playing Y…" else "▶ Preview Y") }
+                }
+                OutlinedButton(onClick = onPickRingtoneY, modifier = Modifier.fillMaxWidth()) {
+                    Text(if (ringtoneUriY == null) "♫  Ringtone Y • Not selected (optional)" else "♫  Ringtone Y • Custom selected")
+                }
+                if (previewingRingtone != null) {
+                    TextButton(onClick = { stopRingtonePreview() }, modifier = Modifier.fillMaxWidth()) {
+                        Text("■ Stop ringtone preview")
+                    }
+                }
+                Text("When Y is selected, the complete X and Y sounds alternate until you dismiss the alarm.", color = Muted, fontSize = 11.sp)
                 Text("VIBRATION", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                     Text(if (vibrationEnabled) "Vibration on" else "Vibration off", modifier = Modifier.weight(1f), color = Ink)
@@ -1189,7 +1378,7 @@ private fun CreateAlarmDialog(
                     if (selectedAt <= System.currentTimeMillis()) error = "Please choose a future date and time."
                     else if (repeatType == "WEEKLY" && selectedDays.isEmpty()) error = "Select at least one weekday."
                     else if (category.isBlank()) error = "Enter a category name."
-                    else onSave(label.trim(), selectedAt, repeatType, selectedDays.sorted().joinToString(","), repeatInterval, ringtoneUri, vibrationEnabled, category.trim())
+                    else onSave(label.trim(), selectedAt, repeatType, selectedDays.sorted().joinToString(","), repeatInterval, ringtoneUri, ringtoneUriY, vibrationEnabled, category.trim())
                 },
                 shape = RoundedCornerShape(12.dp)
             ) { Text(if (initialAlarm == null) "Save alarm" else "Update alarm") }

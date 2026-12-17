@@ -21,6 +21,7 @@ class BootCompletedReceiver : BroadcastReceiver() {
 
         val pendingResult = goAsync()
         val appContext = context.applicationContext
+        AlarmVolumeRecovery.restoreIfPending(appContext)
 
         CoroutineScope(Dispatchers.IO).launch {
             try {

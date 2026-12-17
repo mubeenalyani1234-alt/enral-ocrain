@@ -25,11 +25,13 @@ class AlarmReceiver : BroadcastReceiver() {
 
         CoroutineScope(Dispatchers.IO).launch {
             var ringtoneUri: String? = null
+            var ringtoneUriY: String? = null
             var vibrationEnabled = true
             try {
                 val dao = AlarmDatabase.getInstance(appContext).alarmDao()
                 val alarm = if (alarmId >= 0L) dao.getById(alarmId) else null
                 ringtoneUri = alarm?.ringtoneUri
+                ringtoneUriY = alarm?.ringtoneUriY
                 vibrationEnabled = alarm?.vibrationEnabled ?: true
 
                 if (alarmId >= 0L) {
@@ -55,7 +57,7 @@ class AlarmReceiver : BroadcastReceiver() {
                 Log.e(TAG, "Alarm data processing failed; showing the ringing alert anyway", error)
             } finally {
                 runCatching {
-                    showAlarmNotification(appContext, alarmId, ringtoneUri, vibrationEnabled)
+                    showAlarmNotification(appContext, alarmId, ringtoneUri, ringtoneUriY, vibrationEnabled)
                 }.onFailure { Log.e(TAG, "Could not display alarm notification", it) }
                 runCatching { UpcomingAlarmWidgetProvider.refresh(appContext) }
                     .onFailure { Log.w(TAG, "Could not refresh alarm widget", it) }
@@ -64,7 +66,7 @@ class AlarmReceiver : BroadcastReceiver() {
         }
     }
 
-    private fun showAlarmNotification(context: Context, alarmId: Long, ringtoneUri: String?, vibrationEnabled: Boolean) {
+    private fun showAlarmNotification(context: Context, alarmId: Long, ringtoneUri: String?, ringtoneUriY: String?, vibrationEnabled: Boolean) {
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         val channelId = "enral_alarm_alerts"
 
@@ -80,6 +82,7 @@ class AlarmReceiver : BroadcastReceiver() {
             Intent(context, AlarmRingingActivity::class.java)
                 .putExtra(EXTRA_ALARM_ID, alarmId)
                 .putExtra(AlarmRingingActivity.EXTRA_RINGTONE_URI, ringtoneUri)
+                .putExtra(AlarmRingingActivity.EXTRA_RINGTONE_URI_Y, ringtoneUriY)
                 .putExtra(AlarmRingingActivity.EXTRA_VIBRATION_ENABLED, vibrationEnabled)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
             PendingIntent.FLAG_UPDATE_CURRENT or immutableFlag()
