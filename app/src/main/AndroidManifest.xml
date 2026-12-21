@@ -32,6 +32,17 @@
         </activity>
 
         <activity
+            android:name=".DocsActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize" />
+
+        <activity
+            android:name=".BoxBackupActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode"
+            android:exported="false" />
+
+        <activity
             android:name=".ai.AiAssistantActivity"
             android:exported="false" />
 
