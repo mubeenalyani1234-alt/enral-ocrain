@@ -44,6 +44,6 @@ The text assistant can optionally use OpenRouter's free-model router. It uses th
 4. Enter a text alarm command and tap **Understand**.
 5. Review the generated action preview and tap **Confirm action** to change alarms.
 
-The API key is encrypted with an Android Keystore AES-GCM key and stored in the app's `noBackupFilesDir`. It is not committed to this repository or included in device backups. The app sends the user's command and current alarm labels/categories to OpenRouter when cloud interpretation is enabled. Removing the key returns the assistant to its existing offline parser.
+The API key is encrypted with an Android Keystore AES-GCM key and stored in the app's `noBackupFilesDir`. It is not committed to this repository or included in device backups. The app sends the user's command and current alarm labels, categories, and schedule details to OpenRouter when cloud interpretation is enabled. Removing the key returns the assistant to its existing offline parser.
 
 **Free-only policy:** the app hardcodes `openrouter/free` and does not switch to paid models. Free-model availability, rate limits, and account eligibility are controlled by OpenRouter and can change. If the request fails, the existing offline parser is used for basic supported commands.
