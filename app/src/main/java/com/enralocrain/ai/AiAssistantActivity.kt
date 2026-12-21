@@ -53,7 +53,7 @@ class AiAssistantActivity : ComponentActivity() {
                             TextButton(onClick = { showProviderSettings = true }) { Text("AI Settings") }
                         }
                         Text(
-                            "Text commands offline parser se chalti hain. OpenRouter optional online language helper hai.",
+                            "Text commands offline parser se chalti hain. OpenRouter optional hai; enabled ho to command processing ke liye aapka text OpenRouter ko bheja jata hai.",
                             color = Color(0xFF718096), fontSize = 13.sp
                         )
                         OutlinedTextField(
@@ -74,8 +74,16 @@ class AiAssistantActivity : ComponentActivity() {
                                     val dao = AlarmDatabase.getInstance(context).alarmDao()
                                     val currentAlarms = withContext(Dispatchers.IO) { dao.getAll() }
                                     alarms = currentAlarms
-                                    val understood = AlarmAssistantEngine.understand(command)
-                                    if (understood == null) {
+                                    val originalCommand = command
+                                    val normalized = if (providerConfigured) {
+                                        OpenRouterClient(context).understandCommand(originalCommand).getOrNull()
+                                    } else null
+                                    val clarification = normalized?.takeIf { it.startsWith("NEEDS_CLARIFICATION:", ignoreCase = true) }
+                                    val commandForParser = normalized?.takeUnless { it.startsWith("NEEDS_CLARIFICATION:", ignoreCase = true) } ?: originalCommand
+                                    val understood = if (clarification == null) AlarmAssistantEngine.understand(commandForParser) else null
+                                    if (clarification != null) {
+                                        message = clarification.removePrefix("NEEDS_CLARIFICATION:").trim()
+                                    } else if (understood == null) {
                                         message = "Command samajh nahi aaya. Time aur action thora clear likhein."
                                     } else if (understood.action == AssistantAction.LIST) {
                                         plan = understood
