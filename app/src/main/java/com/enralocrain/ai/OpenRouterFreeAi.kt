@@ -106,8 +106,9 @@ object OpenRouterFreeAi {
         require(apiKey.isNotBlank()) { "OpenRouter API key is missing." }
         require(userCommand.isNotBlank()) { "Write an alarm command first." }
 
+        val timeFormat = java.text.SimpleDateFormat("EEE yyyy-MM-dd h:mm a", java.util.Locale.ENGLISH)
         val alarmContext = alarms.joinToString(separator = "\n") { alarm ->
-            "- ${alarm.label} | category: ${alarm.category} | ${if (alarm.enabled) "active" else "paused"}"
+            "- ${alarm.label} | category: ${alarm.category} | time: ${timeFormat.format(java.util.Date(alarm.triggerAtMillis))} | repeat: ${alarm.repeatType} | ${if (alarm.enabled) "active" else "paused"}"
         }.ifBlank { "No saved alarms." }
 
         val localTime = java.text.SimpleDateFormat(
