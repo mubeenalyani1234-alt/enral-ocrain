@@ -4,6 +4,8 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -11,6 +13,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.enralocrain.alarm.AlarmScheduler
@@ -36,18 +39,66 @@ class AiAssistantActivity : ComponentActivity() {
                 var alarms by remember { mutableStateOf<List<AlarmEntity>>(emptyList()) }
                 var message by remember { mutableStateOf("Try: Kal subah 6 baje alarm laga do") }
                 var busy by remember { mutableStateOf(false) }
+                var apiKeyInput by remember { mutableStateOf(OpenRouterKeyStore.read(context).orEmpty()) }
+                var keyMessage by remember {
+                    mutableStateOf(if (apiKeyInput.isBlank()) "OpenRouter key not configured. Basic offline commands remain available." else "OpenRouter Free is configured.")
+                }
                 val dateFormat = remember { SimpleDateFormat("EEE, d MMM yyyy • h:mm a", Locale.getDefault()) }
 
                 Surface(Modifier.fillMaxSize(), color = Color(0xFFF4F6FB)) {
                     Column(
-                        Modifier.fillMaxSize().padding(20.dp),
+                        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         Text("ENRAL MINI AI", fontSize = 22.sp, color = Color(0xFF17243B))
                         Text(
-                            "Text likho. AI alarm create, edit, delete, pause, resume aur list kar sakta hai. Ye offline assistant hai.",
+                            "OpenRouter Free AI se commands samjhein; internet/API unavailable ho to basic offline parser available hai.",
                             color = Color(0xFF718096), fontSize = 13.sp
                         )
+                        Card(
+                            shape = RoundedCornerShape(16.dp),
+                            colors = CardDefaults.cardColors(containerColor = Color.White),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                Modifier.fillMaxWidth().padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text("OPENROUTER FREE AI", color = Color(0xFF263B63), style = MaterialTheme.typography.titleSmall)
+                                Text(
+                                    "Model: openrouter/free • Free routing only • No paid model fallback. Commands and current alarm details are sent to OpenRouter when enabled.",
+                                    color = Color(0xFF718096), fontSize = 11.sp
+                                )
+                                OutlinedTextField(
+                                    value = apiKeyInput,
+                                    onValueChange = { apiKeyInput = it },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    label = { Text("OpenRouter API key") },
+                                    placeholder = { Text("sk-or-v1-…") },
+                                    singleLine = true,
+                                    visualTransformation = PasswordVisualTransformation()
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Button(
+                                        enabled = apiKeyInput.isNotBlank(),
+                                        onClick = {
+                                            runCatching { OpenRouterKeyStore.save(context, apiKeyInput) }
+                                                .onSuccess { keyMessage = "API key encrypted and saved on this device." }
+                                                .onFailure { keyMessage = "Could not save key: ${it.localizedMessage ?: "unknown error"}" }
+                                        },
+                                        modifier = Modifier.weight(1f)
+                                    ) { Text("Save key") }
+                                    TextButton(
+                                        onClick = {
+                                            OpenRouterKeyStore.clear(context)
+                                            apiKeyInput = ""
+                                            keyMessage = "API key removed. Basic offline commands remain available."
+                                        }
+                                    ) { Text("Remove") }
+                                }
+                                Text(keyMessage, color = Color(0xFF718096), fontSize = 11.sp)
+                            }
+                        }
                         OutlinedTextField(
                             value = command,
                             onValueChange = { command = it; plan = null; target = null },
@@ -66,28 +117,52 @@ class AiAssistantActivity : ComponentActivity() {
                                     val dao = AlarmDatabase.getInstance(context).alarmDao()
                                     val currentAlarms = withContext(Dispatchers.IO) { dao.getAll() }
                                     alarms = currentAlarms
-                                    val understood = AlarmAssistantEngine.understand(command)
-                                    if (understood == null) {
-                                        message = "Command samajh nahi aaya. Time aur action thora clear likhein."
-                                    } else if (understood.action == AssistantAction.LIST) {
-                                        plan = understood
-                                        message = if (currentAlarms.isEmpty()) "Abhi koi alarm saved nahi hai." else "${currentAlarms.size} alarm(s) mil gaye."
+                                    val savedKey = OpenRouterKeyStore.read(context)
+                                    val aiAttempt = if (!savedKey.isNullOrBlank()) {
+                                        runCatching { OpenRouterFreeAi.interpret(savedKey, command, currentAlarms) }
+                                    } else null
+                                    val aiResult = aiAttempt?.getOrNull()
+                                    val sourceNote = when {
+                                        aiResult != null -> "OpenRouter Free AI: "
+                                        aiAttempt?.isFailure == true -> "OpenRouter unavailable; offline fallback: "
+                                        else -> "Offline basic mode: "
+                                    }
+
+                                    if (aiResult?.needsClarification == true) {
+                                        plan = null
+                                        message = aiResult.clarification.ifBlank { "Please clarify the alarm request." }
                                     } else {
-                                        plan = understood
-                                        val matches = findTargets(currentAlarms, understood.targetQuery)
-                                        when {
-                                            understood.action == AssistantAction.CREATE -> message = "Command samajh aa gaya. Save se pehle preview check karein."
-                                            matches.size == 1 -> {
-                                                target = matches.first()
-                                                message = "Target alarm mil gaya. Confirm karne se pehle details check karein."
-                                            }
-                                            matches.isEmpty() -> {
-                                                plan = null
-                                                message = "Target alarm nahi mila. Alarm ka naam ya category likhein, jaise 'Study' ya 'Work'."
-                                            }
-                                            else -> {
-                                                plan = null
-                                                message = "Is naam se multiple alarms mile. Command mein unique alarm ka label likhein."
+                                        val understood = if (aiResult != null) {
+                                            val parsed = AlarmAssistantEngine.understand(aiResult.normalizedCommand)
+                                            if (parsed != null && parsed.action.name == aiResult.action) {
+                                                parsed.copy(targetQuery = aiResult.targetQuery.ifBlank { parsed.targetQuery })
+                                            } else null
+                                        } else {
+                                            AlarmAssistantEngine.understand(command)
+                                        }
+
+                                        if (understood == null) {
+                                            message = sourceNote + "Command samajh nahi aaya. Time aur action thora clear likhein."
+                                        } else if (understood.action == AssistantAction.LIST) {
+                                            plan = understood
+                                            message = sourceNote + if (currentAlarms.isEmpty()) "Abhi koi alarm saved nahi hai." else "${currentAlarms.size} alarm(s) mil gaye."
+                                        } else {
+                                            plan = understood
+                                            val matches = findTargets(currentAlarms, understood.targetQuery)
+                                            when {
+                                                understood.action == AssistantAction.CREATE -> message = sourceNote + "Command samajh aa gaya. Save se pehle preview check karein."
+                                                matches.size == 1 -> {
+                                                    target = matches.first()
+                                                    message = sourceNote + "Target alarm mil gaya. Confirm karne se pehle details check karein."
+                                                }
+                                                matches.isEmpty() -> {
+                                                    plan = null
+                                                    message = sourceNote + "Target alarm nahi mila. Alarm ka naam ya category likhein, jaise 'Study' ya 'Work'."
+                                                }
+                                                else -> {
+                                                    plan = null
+                                                    message = sourceNote + "Is naam se multiple alarms mile. Command mein unique alarm ka label likhein."
+                                                }
                                             }
                                         }
                                     }
