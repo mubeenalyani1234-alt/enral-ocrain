@@ -80,9 +80,17 @@ class AiAssistantActivity : ComponentActivity() {
                                     } else null
                                     val clarification = normalized?.takeIf { it.startsWith("NEEDS_CLARIFICATION:", ignoreCase = true) }
                                     val commandForParser = normalized?.takeUnless { it.startsWith("NEEDS_CLARIFICATION:", ignoreCase = true) } ?: originalCommand
-                                    val understood = if (clarification == null) AlarmAssistantEngine.understand(commandForParser) else null
+                                    val safetyCheck = if (clarification == null) {
+                                        CommandSafetyValidator.inspect(commandForParser)
+                                    } else null
+                                    val understood = when (safetyCheck) {
+                                        is CommandCheck.Ready -> AlarmAssistantEngine.understand(safetyCheck.command)
+                                        else -> null
+                                    }
                                     if (clarification != null) {
                                         message = clarification.removePrefix("NEEDS_CLARIFICATION:").trim()
+                                    } else if (safetyCheck is CommandCheck.NeedsClarification) {
+                                        message = safetyCheck.reason
                                     } else if (understood == null) {
                                         message = "Command samajh nahi aaya. Time aur action thora clear likhein."
                                     } else if (understood.action == AssistantAction.LIST) {
