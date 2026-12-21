@@ -14,18 +14,21 @@ import java.net.URLEncoder
  */
 object BoxCloudBackup {
     private const val API = "https://api.box.com/2.0"
+    private const val UPLOAD_API = "https://upload.box.com/api/2.0"
     private const val BACKUP_FOLDER = "ENRAL OCRAIN Backups"
-    private const val BACKUP_FILE = "enral-ocrain-backup.json"
+    const val ALARM_FILE = "enral-ocrain-backup.json"
+    const val DOCS_FILE = "enral-ocrain-docs.json"
 
     /** Creates the backup folder/file once, then uploads a new version of that file. */
-    fun upload(accessToken: String, json: String): String {
+    fun upload(accessToken: String, json: String, fileName: String = ALARM_FILE): String {
         require(accessToken.isNotBlank()) { "Box access token is missing." }
-        validateBackup(json)
+        validate(json, fileName)
 
         val folderId = findOrCreateBackupFolder(accessToken)
-        val fileId = findBackupFileId(accessToken, folderId)
+        val fileId = findBackupFileId(accessToken, folderId, fileName)
         val boundary = "ENRAL_BOX_${System.currentTimeMillis()}"
-        val url = if (fileId == null) "$API/files/content" else "$API/files/$fileId/content"
+        if (fileId != null) keepDatedCopy(accessToken, folderId, fileId, fileName)
+        val url = if (fileId == null) "$UPLOAD_API/files/content" else "$UPLOAD_API/files/$fileId/content"
         val connection = openConnection(url, accessToken, "POST").apply {
             doOutput = true
             setRequestProperty("Content-Type", "multipart/form-data; boundary=$boundary")
@@ -36,17 +39,17 @@ object BoxCloudBackup {
                 if (fileId == null) {
                     writePart(
                         output, boundary, "attributes", "application/json",
-                        JSONObject().put("name", BACKUP_FILE)
+                        JSONObject().put("name", fileName)
                             .put("parent", JSONObject().put("id", folderId)).toString().toByteArray()
                     )
                 }
                 writePart(
                     output, boundary, "file", "application/json",
-                    json.toByteArray(Charsets.UTF_8), BACKUP_FILE
+                    json.toByteArray(Charsets.UTF_8), fileName
                 )
                 output.write("--$boundary--\r\n".toByteArray(Charsets.UTF_8))
             }
-            val entries = JSONArray(readResponse(connection))
+            val entries = JSONObject(readResponse(connection)).getJSONArray("entries")
             require(entries.length() > 0) { "Box did not confirm the uploaded backup." }
             return if (fileId == null) "Box backup created" else "Box backup updated"
         } finally {
@@ -55,21 +58,48 @@ object BoxCloudBackup {
     }
 
     /** Downloads the current content of the ENRAL backup file from the app folder. */
-    fun downloadLatest(accessToken: String): String {
+    fun downloadLatest(accessToken: String, fileName: String = ALARM_FILE): String {
         require(accessToken.isNotBlank()) { "Box access token is missing." }
         val folderId = findBackupFolderId(accessToken)
             ?: error("No ENRAL OCRAIN backup folder was found in this Box account.")
-        val fileId = findBackupFileId(accessToken, folderId)
+        val fileId = findBackupFileId(accessToken, folderId, fileName)
             ?: error("No ENRAL OCRAIN backup was found in this Box account.")
 
         val connection = openConnection("$API/files/$fileId/content", accessToken, "GET")
         try {
             val json = readResponse(connection)
-            validateBackup(json)
+            validate(json, fileName)
             return json
         } finally {
             connection.disconnect()
         }
+    }
+
+    /** Free Box accounts may not keep versions, so keep one copy per day before overwriting. */
+    private fun keepDatedCopy(token: String, folderId: String, fileId: String, fileName: String) {
+        val day = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
+        val copyName = "$day-$fileName"
+        if (findBackupFileId(token, folderId, copyName) != null) return
+        val connection = openConnection("$API/files/$fileId/copy", token, "POST").apply {
+            doOutput = true
+            setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+        }
+        try {
+            val body = JSONObject().put("name", copyName).put("parent", JSONObject().put("id", folderId))
+            connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+            readResponse(connection)
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    fun exists(accessToken: String, fileName: String): Boolean {
+        val folderId = findBackupFolderId(accessToken) ?: return false
+        return findBackupFileId(accessToken, folderId, fileName) != null
+    }
+
+    private fun validate(json: String, fileName: String) {
+        if (fileName == DOCS_FILE) DocStore.parse(json) else validateBackup(json)
     }
 
     private fun validateBackup(json: String) {
@@ -107,12 +137,12 @@ object BoxCloudBackup {
             }?.optString("id")?.takeIf { it.isNotBlank() }
     }
 
-    private fun findBackupFileId(accessToken: String, folderId: String): String? {
+    private fun findBackupFileId(accessToken: String, folderId: String, fileName: String): String? {
         val entries = listFolderItems(accessToken, folderId)
         return (0 until entries.length()).asSequence()
             .mapNotNull { entries.optJSONObject(it) }
             .firstOrNull {
-                it.optString("type") == "file" && it.optString("name") == BACKUP_FILE
+                it.optString("type") == "file" && it.optString("name") == fileName
             }?.optString("id")?.takeIf { it.isNotBlank() }
     }
 
