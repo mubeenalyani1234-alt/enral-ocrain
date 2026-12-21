@@ -24,11 +24,11 @@ object CommandSafetyValidator {
     private val editWords = listOf("edit", "change", "update", "modify", "badal do", "tabdeel karo")
 
     private val clockTime = Regex(
-        """(?<!\\d)(\\d{1,2})(?::([0-5]\\d))?\\s*(am|pm|baje)\\b""",
+        """(?<!\d)(\d{1,2})(?::([0-5]\d))?\s*(am|pm|baje)\b""",
         RegexOption.IGNORE_CASE
     )
     private val relativeTime = Regex(
-        """\\b(?:in\\s+)?\\d+\\s+(?:minutes?|mins?|hours?|days?|ghantay?|ghante|din)(?:\\s+baad)?\\b""",
+        """\b(?:in\s+)?\d+\s+(?:minutes?|mins?|hours?|days?|ghantay?|ghante|din)(?:\s+baad)?\b""",
         RegexOption.IGNORE_CASE
     )
 
