@@ -29,16 +29,19 @@ object OpenRouterKeyStore {
 
     fun read(context: Context): String? = runCatching {
         val file = File(context.noBackupFilesDir, FILE_NAME)
-        if (!file.exists()) return null
-        val packed = Base64.decode(file.readText(Charsets.UTF_8), Base64.NO_WRAP)
-        require(packed.isNotEmpty()) { "Stored API key is empty." }
-        val ivLength = packed[0].toInt() and 0xff
-        require(ivLength in 12..16 && packed.size > ivLength + 1) { "Stored API key is invalid." }
-        val iv = packed.copyOfRange(1, 1 + ivLength)
-        val encrypted = packed.copyOfRange(1 + ivLength, packed.size)
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.DECRYPT_MODE, getOrCreateKey(), GCMParameterSpec(128, iv))
-        String(cipher.doFinal(encrypted), Charsets.UTF_8)
+        if (!file.exists()) {
+            null
+        } else {
+            val packed = Base64.decode(file.readText(Charsets.UTF_8), Base64.NO_WRAP)
+            require(packed.isNotEmpty()) { "Stored API key is empty." }
+            val ivLength = packed[0].toInt() and 0xff
+            require(ivLength in 12..16 && packed.size > ivLength + 1) { "Stored API key is invalid." }
+            val iv = packed.copyOfRange(1, 1 + ivLength)
+            val encrypted = packed.copyOfRange(1 + ivLength, packed.size)
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.DECRYPT_MODE, getOrCreateKey(), GCMParameterSpec(128, iv))
+            String(cipher.doFinal(encrypted), Charsets.UTF_8)
+        }
     }.getOrNull()
 
     fun save(context: Context, apiKey: String) {
@@ -136,7 +139,7 @@ object OpenRouterFreeAi {
             If the target is missing/ambiguous, the date/time is unclear, or the request cannot be
             represented safely by one supported command, use action CLARIFY and explain briefly.
             Do not invent a missing time, date, target alarm, or repeat schedule.
-            Supported date expressions are today, tomorrow, day after tomorrow, and weekdays.
+            Supported date expressions are tomorrow, day after tomorrow, and weekdays. For today, only use a time that is still in the future; otherwise ask the user to clarify.
             Supported repeats are none, daily, weekly, monthly, and yearly.
         """.trimIndent()
 
