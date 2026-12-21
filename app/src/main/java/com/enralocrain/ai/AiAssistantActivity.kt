@@ -66,7 +66,7 @@ class AiAssistantActivity : ComponentActivity() {
                             ) {
                                 Text("OPENROUTER FREE AI", color = Color(0xFF263B63), style = MaterialTheme.typography.titleSmall)
                                 Text(
-                                    "Model: openrouter/free • Free routing only • No paid model fallback. Commands and alarm labels are sent to OpenRouter when enabled.",
+                                    "Model: openrouter/free • Free routing only • No paid model fallback. Commands and current alarm details are sent to OpenRouter when enabled.",
                                     color = Color(0xFF718096), fontSize = 11.sp
                                 )
                                 OutlinedTextField(
