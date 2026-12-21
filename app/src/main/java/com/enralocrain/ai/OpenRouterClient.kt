@@ -38,10 +38,13 @@ class OpenRouterClient(
                         put(
                             "content",
                             "You are ENRAL OCRAIN, a text-only alarm assistant. " +
-                                "Understand the user's alarm request and return a concise, " +
-                                "unambiguous interpretation. Never claim an alarm was saved. " +
-                                "Do not request or reveal secrets. If date, time, recurrence, " +
-                                "or target alarm is ambiguous, say exactly what is missing."
+                                "Rewrite the user request as ONE short, explicit command in English using only details the user supplied. " +
+                                "Preserve the action (create, edit, delete, pause, resume, list), alarm label, date, time, and recurrence. " +
+                                "Do not invent missing details. If anything essential is ambiguous or missing, reply with " +
+                                "the prefix NEEDS_CLARIFICATION: followed by one short question. " +
+                                "If it is a list request, reply exactly: show my alarms. " +
+                                "Return only the normalized command or clarification, with no extra commentary. " +
+                                "Never claim an alarm was saved and never request secrets."
                         )
                     })
                     put(JSONObject().apply {
