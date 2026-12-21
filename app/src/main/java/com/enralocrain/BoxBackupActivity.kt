@@ -63,7 +63,7 @@ class BoxBackupActivity : ComponentActivity() {
                                 Switch(auto, { auto = it; BoxBackupWorker.setAuto(this@BoxBackupActivity, it) })
                             }
                             Text("Naye phone par pehle Restore karein, phir automatic backup on karein.", fontSize = 12.sp)
-                            Button(enabled = !busy, onClick = { run { BoxBackupWorker.backupNow(applicationContext) } }, modifier = Modifier.fillMaxWidth()) {
+                            Button(enabled = !busy, onClick = { launchTask { BoxBackupWorker.backupNow(applicationContext) } }, modifier = Modifier.fillMaxWidth()) {
                                 Text("Back up now")
                             }
                             OutlinedButton(enabled = !busy, onClick = { confirmRestore = true }, modifier = Modifier.fillMaxWidth()) {
@@ -84,14 +84,14 @@ class BoxBackupActivity : ComponentActivity() {
                     onDismissRequest = { confirmRestore = false },
                     title = { Text("Restore from Box?") },
                     text = { Text("Is phone ke alarms aur docs Box wali copy se replace ho jayenge.") },
-                    confirmButton = { TextButton(onClick = { confirmRestore = false; run { restore() } }) { Text("Replace") } },
+                    confirmButton = { TextButton(onClick = { confirmRestore = false; launchTask { restore() } }) { Text("Replace") } },
                     dismissButton = { TextButton(onClick = { confirmRestore = false }) { Text("Cancel") } }
                 )
             }
         }
     }
 
-    private fun run(task: suspend () -> String) {
+    private fun launchTask(task: suspend () -> String) {
         busy = true
         lifecycleScope.launch {
             message = runCatching { withContext(Dispatchers.IO) { task() } }
@@ -107,7 +107,7 @@ class BoxBackupActivity : ComponentActivity() {
             val socket = BoxAuth.openCallbackServer().also { server = it }
             val state = BoxAuth.newState()
             startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(BoxAuth.authorizeUrl(this, state))))
-            run {
+            launchTask {
                 socket.use { BoxAuth.exchangeCode(applicationContext, BoxAuth.awaitCode(it, state)) }
                 connected = true
                 "Box connected."
