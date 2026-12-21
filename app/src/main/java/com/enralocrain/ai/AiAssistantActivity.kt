@@ -4,6 +4,8 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -45,12 +47,12 @@ class AiAssistantActivity : ComponentActivity() {
 
                 Surface(Modifier.fillMaxSize(), color = Color(0xFFF4F6FB)) {
                     Column(
-                        Modifier.fillMaxSize().padding(20.dp),
+                        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         Text("ENRAL MINI AI", fontSize = 22.sp, color = Color(0xFF17243B))
                         Text(
-                            "Text likho. AI alarm create, edit, delete, pause, resume aur list kar sakta hai. Ye offline assistant hai.",
+                            "OpenRouter Free AI se commands samjhein; internet/API unavailable ho to basic offline parser available hai.",
                             color = Color(0xFF718096), fontSize = 13.sp
                         )
                         Card(
@@ -64,7 +66,7 @@ class AiAssistantActivity : ComponentActivity() {
                             ) {
                                 Text("OPENROUTER FREE AI", color = Color(0xFF263B63), style = MaterialTheme.typography.titleSmall)
                                 Text(
-                                    "Model: openrouter/free • Free routing only • No paid model fallback",
+                                    "Model: openrouter/free • Free routing only • No paid model fallback. Commands and alarm labels are sent to OpenRouter when enabled.",
                                     color = Color(0xFF718096), fontSize = 11.sp
                                 )
                                 OutlinedTextField(
