@@ -90,6 +90,11 @@ private val CardBorder = Color(0xFFE8ECF5)
 private val PaleBlue = Color(0xFFE9EDFF)
 
 class MainActivity : ComponentActivity() {
+    override fun onStop() {
+        super.onStop()
+        com.enralocrain.data.BoxBackupWorker.backupSoon(applicationContext)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
@@ -478,6 +483,14 @@ private fun AlarmHome() {
                     }
                     OutlinedButton(onClick = { showSettingsDialog = true }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(13.dp)) {
                         Text("Settings", color = Accent, fontSize = 12.sp)
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    OutlinedButton(onClick = { context.startActivity(Intent(context, DocsActivity::class.java)) }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(13.dp)) {
+                        Text("My Docs", color = Accent, fontSize = 12.sp)
+                    }
+                    OutlinedButton(onClick = { context.startActivity(Intent(context, BoxBackupActivity::class.java)) }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(13.dp)) {
+                        Text("Box Backup", color = Accent, fontSize = 12.sp)
                     }
                 }
             }
