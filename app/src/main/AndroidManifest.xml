@@ -10,6 +10,8 @@
     <application
         android:name=".EnralApplication"
         android:allowBackup="true"
+        android:fullBackupContent="@xml/backup_rules"
+        android:dataExtractionRules="@xml/data_extraction_rules"
         android:label="ENRAL OCRAIN"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
         <receiver
