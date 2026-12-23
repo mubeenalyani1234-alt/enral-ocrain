@@ -42,6 +42,38 @@ object DropboxOAuth {
     fun takeState(): String? = CredentialVault.get(KEY_STATE)
     fun clearFlow() { CredentialVault.remove(KEY_VERIFIER); CredentialVault.remove(KEY_STATE) }
 
+    /** Refreshes the short-lived access token using the user's long-lived refresh token. */
+    fun getAccessToken(): String {
+        val refresh = CredentialVault.get(KEY_REFRESH)
+        if (refresh.isNullOrBlank()) {
+            return CredentialVault.get(KEY_ACCESS)?.takeIf { it.isNotBlank() }
+                ?: error("Connect your Dropbox account first.")
+        }
+        val appKey = CredentialVault.get(KEY_APP)?.takeIf { it.isNotBlank() }
+            ?: error("Dropbox app key is missing.")
+        val connection = (java.net.URL("https://api.dropboxapi.com/oauth2/token").openConnection() as java.net.HttpURLConnection).apply {
+            requestMethod = "POST"
+            doOutput = true
+            connectTimeout = 20000
+            readTimeout = 20000
+            setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
+        }
+        try {
+            val body = "grant_type=refresh_token&refresh_token=" +
+                java.net.URLEncoder.encode(refresh, "UTF-8") +
+                "&client_id=" + java.net.URLEncoder.encode(appKey, "UTF-8")
+            connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+            val status = connection.responseCode
+            val stream = if (status in 200..299) connection.inputStream else connection.errorStream
+            val response = stream.bufferedReader().use { it.readText() }
+            check(status in 200..299) { org.json.JSONObject(response).optString("error_description", "Dropbox token refresh failed ($status)") }
+            val token = org.json.JSONObject(response).optString("access_token")
+            require(token.isNotBlank()) { "Dropbox returned an empty access token." }
+            CredentialVault.put(KEY_ACCESS, token)
+            return token
+        } finally { connection.disconnect() }
+    }
+
     private fun random(size: Int): String {
         val bytes = ByteArray(size)
         SecureRandom().nextBytes(bytes)
