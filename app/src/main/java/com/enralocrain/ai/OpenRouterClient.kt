@@ -1,6 +1,5 @@
 package com.enralocrain.ai
 
-import com.enralocrain.BuildConfig
 import com.enralocrain.security.CredentialVault
 import org.json.JSONArray
 import org.json.JSONObject
@@ -13,7 +12,7 @@ import kotlinx.coroutines.CancellationException
 /** OpenRouter free-model client. APK-embedded keys are extractable; use a proxy for public release. */
 object OpenRouterClient {
     private const val BASE = "https://openrouter.ai/api/v1"
-    private val apiKey get() = CredentialVault.get("openrouter_api_key")?.takeIf { it.isNotBlank() } ?: BuildConfig.OPENROUTER_API_KEY
+    private val apiKey get() = CredentialVault.get("openrouter_api_key")?.takeIf { it.isNotBlank() }.orEmpty()
 
     suspend fun ask(prompt: String, systemPrompt: String = "You are ENRAL OCRAIN's helpful AI assistant."): String =
         withContext(Dispatchers.IO) {
