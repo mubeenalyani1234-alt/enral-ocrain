@@ -90,4 +90,46 @@ class AlarmBackupTest {
             .put("alarms", JSONArray().put("not-an-object"))
         AlarmBackup.fromJson(root.toString())
     }
+    @Test(expected = IllegalArgumentException::class)
+    fun rejectsOverlongAlarmLabel() {
+        val item = JSONObject().put("id", 1).put("triggerAtMillis", 1_900_000_000_000L)
+            .put("label", "x".repeat(81))
+        AlarmBackup.fromJson(jsonWithAlarm(item))
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun rejectsOverlongRingtoneUri() {
+        val item = JSONObject().put("id", 1).put("triggerAtMillis", 1_900_000_000_000L)
+            .put("ringtoneUri", "content://".padEnd(2_049, 'x'))
+        AlarmBackup.fromJson(jsonWithAlarm(item))
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun rejectsOverlongRepeatDayData() {
+        val item = JSONObject().put("id", 1).put("triggerAtMillis", 1_900_000_000_000L)
+            .put("repeatDays", "M".repeat(129))
+        AlarmBackup.fromJson(jsonWithAlarm(item))
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun rejectsOverlongCategory() {
+        val item = JSONObject().put("id", 1).put("triggerAtMillis", 1_900_000_000_000L)
+            .put("category", "C".repeat(25))
+        AlarmBackup.fromJson(jsonWithAlarm(item))
+    }
+
+    @Test
+    fun acceptsMaximumDocumentedFieldLengths() {
+        val item = JSONObject().put("id", 1).put("triggerAtMillis", 1_900_000_000_000L)
+            .put("label", "L".repeat(80))
+            .put("repeatDays", "R".repeat(128))
+            .put("ringtoneUri", "U".repeat(2_048))
+            .put("category", "C".repeat(24))
+        val restored = AlarmBackup.fromJson(jsonWithAlarm(item)).single()
+        assertEquals(80, restored.label.length)
+        assertEquals(128, restored.repeatDays.length)
+        assertEquals(2_048, restored.ringtoneUri?.length)
+        assertEquals(24, restored.category.length)
+    }
+
 }
