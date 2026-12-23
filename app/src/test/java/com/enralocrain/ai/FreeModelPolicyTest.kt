@@ -25,6 +25,12 @@ class FreeModelPolicyTest {
         assertFalse(FreeModelPolicy.isAllowed("vendor/:free"))
     }
 
+    @Test fun rejectsUnexpectedCharactersAndUppercaseSuffix() {
+        assertFalse(FreeModelPolicy.isAllowed("vendor/model:FREE"))
+        assertFalse(FreeModelPolicy.isAllowed("vendor/model?query:free"))
+        assertFalse(FreeModelPolicy.isAllowed("vendor/model:free/extra"))
+    }
+
     @Test fun filterRemovesPaidModelsAndDuplicates() {
         assertEquals(
             listOf("a/model:free", "b/model:free"),
