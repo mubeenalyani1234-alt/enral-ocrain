@@ -1104,6 +1104,14 @@ private fun AlarmHome(
                         enabled = !openRouterTestBusy,
                         modifier = Modifier.fillMaxWidth()
                     ) { Text(if (openRouterTestBusy) "Testing connection..." else "Test OpenRouter connection") }
+                    OutlinedButton(
+                        onClick = {
+                            CredentialVault.remove("openrouter_api_key")
+                            openRouterKey = ""
+                            openRouterStatus = "OpenRouter key removed from this device."
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Remove OpenRouter key") }
                     Text(openRouterStatus, color = Muted, fontSize = 11.sp)
                     Text("Only models marked :free are selected. Your key is encrypted with Android Keystore on this phone.", color = Muted, fontSize = 10.sp)
                     androidx.compose.material3.HorizontalDivider()
