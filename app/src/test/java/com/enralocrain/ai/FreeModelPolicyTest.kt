@@ -22,6 +22,10 @@ class FreeModelPolicyTest {
         assertFalse(FreeModelPolicy.isAllowed("vendor/model:free\n"))
         assertFalse(FreeModelPolicy.isAllowed("vendor/model/extra:free"))
         assertFalse(FreeModelPolicy.isAllowed("../model:free"))
+        assertFalse(FreeModelPolicy.isAllowed("./model:free"))
+        assertFalse(FreeModelPolicy.isAllowed("vendor/..:free"))
+        assertFalse(FreeModelPolicy.isAllowed("vendor/.:free"))
+        assertFalse(FreeModelPolicy.isAllowed("vendor//model:free"))
         assertFalse(FreeModelPolicy.isAllowed("vendor/:free"))
     }
 
