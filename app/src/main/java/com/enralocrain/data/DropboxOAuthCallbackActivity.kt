@@ -25,7 +25,7 @@ class DropboxOAuthCallbackActivity : Activity() {
         val appKey = CredentialVault.get(DropboxOAuth.KEY_APP)
         DropboxOAuth.clearFlow()
         if (error != null || code.isNullOrBlank() || returnedState.isNullOrBlank() ||
-            returnedState != expectedState || verifier.isNullOrBlank() || appKey.isNullOrBlank()) {
+            !DropboxOAuth.matchesState(returnedState, expectedState) || verifier.isNullOrBlank() || appKey.isNullOrBlank()) {
             Toast.makeText(this, "Dropbox authorization cancelled or invalid. Check app key and redirect URI.", Toast.LENGTH_LONG).show()
             finish(); return
         }
