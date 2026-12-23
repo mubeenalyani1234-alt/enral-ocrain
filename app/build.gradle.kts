@@ -15,8 +15,6 @@ android {
         targetSdk = 35
         versionCode = 1
         versionName = "1.0.0"
-        buildConfigField("String", "OPENROUTER_API_KEY", "\"${providers.gradleProperty("OPENROUTER_API_KEY").orNull ?: ""}\"")
-        buildConfigField("String", "DROPBOX_APP_KEY", "\"${providers.gradleProperty("DROPBOX_APP_KEY").orNull ?: ""}\"")
     }
 
     buildFeatures {
