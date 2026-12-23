@@ -191,7 +191,7 @@ private fun AlarmHome(
     var showConflictDialog by remember { mutableStateOf(false) }
     var editingAlarm by remember { mutableStateOf<AlarmEntity?>(null) }
     var defaultVibration by remember { mutableStateOf(context.getSharedPreferences("enral_settings", 0).getBoolean("default_vibration", true)) }
-    var alarmStartVolume by remember { mutableStateOf(context.getSharedPreferences("enral_settings", 0).getInt("alarm_start_volume_percent", 15).coerceIn(5, 50).toFloat()) }
+    var alarmStartVolume by remember { mutableStateOf(context.getSharedPreferences("enral_settings", 0).getInt("alarm_start_volume_percent", 100).coerceIn(5, 100).toFloat()) }
     var alarmRampDuration by remember { mutableStateOf(context.getSharedPreferences("enral_settings", 0).getInt("alarm_volume_ramp_seconds", 12).coerceIn(5, 60).toFloat()) }
     var defaultSnoozeMinutes by remember { mutableStateOf(context.getSharedPreferences("enral_settings", 0).getInt(SnoozeReceiver.KEY_DEFAULT_SNOOZE_MINUTES, SnoozeReceiver.DEFAULT_SNOOZE_MINUTES).coerceIn(5, 30).toFloat()) }
     var maximumSnoozes by remember { mutableStateOf(context.getSharedPreferences("enral_settings", 0).getInt(SnoozeReceiver.KEY_MAX_SNOOZES, SnoozeReceiver.DEFAULT_MAX_SNOOZES).coerceIn(1, 10).toFloat()) }
@@ -1028,7 +1028,7 @@ private fun AlarmHome(
                     Slider(value = alarmStartVolume, onValueChange = {
                         alarmStartVolume = it
                         context.getSharedPreferences("enral_settings", 0).edit().putInt("alarm_start_volume_percent", it.toInt()).apply()
-                    }, valueRange = 5f..50f, steps = 8)
+                    }, valueRange = 5f..100f, steps = 18)
                     Text("Reach full volume in ${alarmRampDuration.toInt()} seconds", color = Ink, fontSize = 13.sp)
                     Slider(value = alarmRampDuration, onValueChange = {
                         alarmRampDuration = it
