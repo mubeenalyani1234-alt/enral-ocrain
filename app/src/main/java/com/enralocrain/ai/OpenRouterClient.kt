@@ -1,0 +1,74 @@
+package com.enralocrain.ai
+
+import com.enralocrain.BuildConfig
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+/** OpenRouter free-model client. APK-embedded keys are extractable; use a proxy for public release. */
+object OpenRouterClient {
+    private const val BASE = "https://openrouter.ai/api/v1"
+    private val apiKey get() = BuildConfig.OPENROUTER_API_KEY
+
+    suspend fun ask(prompt: String, systemPrompt: String = "You are ENRAL OCRAIN's helpful AI assistant."): String =
+        withContext(Dispatchers.IO) {
+            require(apiKey.isNotBlank()) { "OpenRouter key is not configured in this build." }
+            require(prompt.isNotBlank()) { "Message cannot be empty." }
+            val models = runCatching { freeModels() }.getOrDefault(emptyList()) +
+                listOf("meta-llama/llama-3.3-70b-instruct:free", "google/gemma-3-12b-it:free", "qwen/qwen3-4b:free")
+            var last: Throwable? = null
+            for (model in models.distinct()) {
+                try { return@withContext complete(model, systemPrompt, prompt) }
+                catch (t: Throwable) { last = t }
+            }
+            throw IllegalStateException("No free OpenRouter model is currently available.", last)
+        }
+
+    private fun freeModels(): List<String> {
+        val c = open("$BASE/models", "GET")
+        try {
+            val data = JSONObject(read(c)).optJSONArray("data") ?: JSONArray()
+            return (0 until data.length()).mapNotNull { data.optJSONObject(it)?.optString("id") }
+                .filter { it.endsWith(":free") }.take(12)
+        } finally { c.disconnect() }
+    }
+
+    private fun complete(model: String, system: String, prompt: String): String {
+        val c = open("$BASE/chat/completions", "POST").apply {
+            doOutput = true
+            setRequestProperty("Content-Type", "application/json")
+            setRequestProperty("HTTP-Referer", "https://github.com/mubeenalyani1234-alt/enral-ocrain")
+            setRequestProperty("X-Title", "ENRAL OCRAIN")
+        }
+        try {
+            val body = JSONObject().put("model", model).put("messages", JSONArray()
+                .put(JSONObject().put("role", "system").put("content", system))
+                .put(JSONObject().put("role", "user").put("content", prompt)))
+            c.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+            return JSONObject(read(c)).optJSONArray("choices")?.optJSONObject(0)
+                ?.optJSONObject("message")?.optString("content")?.takeIf { it.isNotBlank() }
+                ?: error("OpenRouter returned an empty response.")
+        } finally { c.disconnect() }
+    }
+
+    private fun open(url: String, method: String) =
+        (URL(url).openConnection() as HttpURLConnection).apply {
+            requestMethod = method; connectTimeout = 15000; readTimeout = 45000
+            setRequestProperty("Authorization", "Bearer $apiKey")
+            setRequestProperty("Accept", "application/json")
+        }
+
+    private fun read(c: HttpURLConnection): String {
+        val status = c.responseCode
+        val stream = if (status in 200..299) c.inputStream else c.errorStream
+        val body = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+        if (status !in 200..299) {
+            val msg = runCatching { JSONObject(body).optJSONObject("error")?.optString("message") }.getOrNull()
+            error(msg?.takeIf { it.isNotBlank() } ?: "OpenRouter HTTP $status")
+        }
+        return body
+    }
+}
