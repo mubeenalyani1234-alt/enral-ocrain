@@ -142,12 +142,13 @@ class AlarmRingingActivity : Activity() {
     }
 
     private fun requestSnooze(minutes: Int) {
+        // SnoozeReceiver closes this screen only after Android accepts the
+        // new schedule. Keep the ringing UI visible if scheduling fails.
         sendBroadcast(
             Intent(this, SnoozeReceiver::class.java)
                 .putExtra(AlarmReceiver.EXTRA_ALARM_ID, alarmId)
                 .putExtra(SnoozeReceiver.EXTRA_SNOOZE_MINUTES, minutes)
         )
-        finish()
     }
 
     private fun matchWidth() = LinearLayout.LayoutParams(
