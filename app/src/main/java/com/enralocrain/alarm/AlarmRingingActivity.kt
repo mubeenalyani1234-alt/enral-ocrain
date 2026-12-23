@@ -107,7 +107,7 @@ class AlarmRingingActivity : Activity() {
             SnoozeReceiver.KEY_MAX_SNOOZES, SnoozeReceiver.DEFAULT_MAX_SNOOZES
         ).coerceIn(1, 10)
         val usedSnoozes = snoozePreferences.getInt(SnoozeReceiver.SNOOZE_COUNT_PREFIX + alarmId, 0)
-        if (usedSnoozes < maximumSnoozes) {
+        if (!SnoozePolicy.isLimitReached(usedSnoozes, maximumSnoozes)) {
             layout.addView(TextView(this).apply {
                 text = "Snooze duration • $usedSnoozes of $maximumSnoozes used"
                 textSize = 16f
