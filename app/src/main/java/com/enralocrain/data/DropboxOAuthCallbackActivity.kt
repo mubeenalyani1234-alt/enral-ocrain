@@ -47,7 +47,19 @@ class DropboxOAuthCallbackActivity : Activity() {
                     connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
                     val status = connection.responseCode
                     val stream = if (status in 200..299) connection.inputStream else connection.errorStream
-                    val text = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+                    val text = stream?.use { input ->
+                        val output = java.io.ByteArrayOutputStream()
+                        val buffer = ByteArray(4096)
+                        var total = 0
+                        while (true) {
+                            val count = input.read(buffer)
+                            if (count < 0) break
+                            total += count
+                            check(total <= 64 * 1024) { "Dropbox authorization response is unexpectedly large." }
+                            output.write(buffer, 0, count)
+                        }
+                        output.toString(Charsets.UTF_8.name())
+                    }.orEmpty()
                     check(status in 200..299) { JSONObject(text).optString("error_description", "Dropbox token exchange failed ($status)") }
                     JSONObject(text)
                 } finally { connection.disconnect() }
