@@ -41,4 +41,17 @@ class FreeModelPolicyTest {
             FreeModelPolicy.filter(listOf("a/model:free", "paid/model", "a/model:free", "b/model:free"))
         )
     }
+    @Test fun filterRejectsTraversalAndNonFreeEntries() {
+        assertEquals(
+            listOf("safe/model:free"),
+            FreeModelPolicy.filter(listOf(
+                "safe/model:free",
+                "../model:free",
+                "vendor/..:free",
+                "paid/model:paid",
+                "vendor/model"
+            ))
+        )
+    }
+
 }
