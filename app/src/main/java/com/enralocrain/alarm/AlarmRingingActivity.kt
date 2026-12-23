@@ -170,6 +170,7 @@ class AlarmRingingActivity : Activity() {
                         volumeHandler.postDelayed(volumeRamp, rampIntervalMs)
                     } else {
                         player.stopAsync()
+                        startSystemRingtoneFallback()
                     }
                 }
             } else {
@@ -227,6 +228,43 @@ class AlarmRingingActivity : Activity() {
         } catch (_: Exception) {
             // Vibration is optional on devices without a vibrator.
         }
+    }
+
+
+    /** Built-in PCM playback can fail on some devices; never leave the alarm silent if the system tone works. */
+    private fun startSystemRingtoneFallback() {
+        val candidates = listOfNotNull(
+            RingtoneManager.getActualDefaultRingtoneUri(this, RingtoneManager.TYPE_ALARM),
+            RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+        ).distinct()
+        for (uri in candidates) {
+            val candidate = runCatching { RingtoneManager.getRingtone(this, uri) }
+                .onFailure { Log.w(TAG, "Could not load fallback alarm tone: $uri", it) }
+                .getOrNull() ?: continue
+            val started = runCatching {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                    candidate.audioAttributes = AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_ALARM)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                        .build()
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    candidate.isLooping = true
+                    candidate.setVolume(initialVolume)
+                }
+                candidate.play()
+            }.isSuccess
+            if (started) {
+                ringtone = candidate
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    volumeStep = 0
+                    volumeHandler.postDelayed(volumeRamp, rampIntervalMs)
+                }
+                return
+            }
+            runCatching { candidate.stop() }
+        }
+        Log.e(TAG, "Built-in tone and system fallback tones could not be started")
     }
 
     override fun onDestroy() {
