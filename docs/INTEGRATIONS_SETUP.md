@@ -25,11 +25,11 @@ Each person authorizes their own Dropbox account. Never distribute a personal Dr
 
 ## Backup format and limits
 
-The backup is versioned JSON and contains alarm scheduling fields. Dropbox transfers are limited to 5 MiB. A restore validates the format, version, alarm IDs, trigger timestamps and repeat types before changing the local database.
+The backup is versioned JSON and contains alarm scheduling fields. Dropbox transfers are limited to 5 MiB. A restore validates the format, version, alarm IDs, trigger timestamps and repeat types before changing the local database. Imported labels are limited to 80 characters, repeat-day data to 128 characters, ringtone URIs to 2,048 characters, and categories to 24 characters. These bounds protect local storage from oversized individual fields even when the overall backup is within the transfer limit.
 
 ## Build and CI
 
-GitHub Actions runs JVM unit tests and builds a debug APK on pushes and pull requests. The debug APK, lint report and unit-test reports are retained as workflow artifacts for 14 days. The workflow runs Android lint before unit tests and APK assembly. This workflow does not create a signed production release.
+GitHub Actions runs release-safety checks, Android lint, JVM unit tests and builds a debug APK on pushes and pull requests. The debug APK is uploaded with a SHA-256 checksum; lint and unit-test reports are retained as workflow artifacts for 14 days. The workflow runs Android lint before unit tests and APK assembly. This workflow does not create a signed production release.
 
 ## Alarm sound defaults
 
