@@ -8,7 +8,7 @@
 4. Choose **Test OpenRouter connection**. The app only accepts model IDs ending in `:free`; paid model IDs are rejected before a request is sent.
 5. Use **Remove OpenRouter key** to clear the locally stored credential.
 
-The key is encrypted with Android Keystore and stored in app-private preferences. It is not committed to this repository or generated into BuildConfig. A key entered into a distributed APK can still be extracted by a determined device owner or from a compromised device. A public multi-user release should route requests through a protected backend with quotas and rate limits.
+The key is encrypted with Android Keystore and stored in app-private preferences. Android cloud backup and device transfer explicitly exclude the encrypted credential preference file because its Keystore key is device-bound. The key is not committed to this repository or generated into BuildConfig. A key entered into a distributed APK can still be extracted by a determined device owner or from a compromised device. A public multi-user release should route requests through a protected backend with quotas and rate limits.
 
 ## Dropbox backup
 
@@ -29,4 +29,8 @@ The backup is versioned JSON and contains alarm scheduling fields. Dropbox trans
 
 ## Build and CI
 
-GitHub Actions runs JVM unit tests and builds a debug APK on pushes and pull requests. The debug APK and unit-test reports are retained as workflow artifacts for 14 days. This workflow does not create a signed production release.
+GitHub Actions runs JVM unit tests and builds a debug APK on pushes and pull requests. The debug APK, lint report and unit-test reports are retained as workflow artifacts for 14 days. The workflow runs Android lint before unit tests and APK assembly. This workflow does not create a signed production release.
+
+## Alarm sound defaults
+
+New installations start alarms at 100% app playback volume. The Settings slider can reduce the starting level when a gradual ramp is preferred. Android's device-level alarm volume and Do Not Disturb settings remain controlled by the operating system.
