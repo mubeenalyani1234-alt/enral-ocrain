@@ -25,20 +25,22 @@ Run these checks on a physical device before calling the app release-ready. Reco
 4. Create an alarm one minute ahead, save it, leave the app and confirm it fires.
 5. Force-stop only after understanding Android's force-stop alarm behavior; reopen and verify scheduling recovery.
 6. Reboot the device and verify enabled alarms are restored by the boot receiver.
-7. Create a one-time alarm and confirm it disables after firing.
-8. Create a daily alarm and confirm the next occurrence is scheduled after firing.
-9. Create a weekly alarm with selected weekdays and verify the next date.
-10. Create monthly and yearly alarms near month-end and leap-day boundaries.
-11. Select each built-in ringtone category and preview multiple tones.
-12. Select a custom system ringtone and confirm preview and actual alarm playback.
-13. Test vibration enabled and disabled.
-14. Confirm the ringing screen appears over the lock screen when Android permits full-screen alarm intents.
-15. Test snooze, custom snooze duration, maximum snooze count and dismissal.
-16. Test alarm volume ramp and confirm Android's device-level alarm volume is respected.
-17. Export JSON, import it on a clean install and compare alarm fields and repeat rules.
-18. Authorize a test Dropbox account, upload a backup, restore it and disconnect the account.
+7. Deny exact-alarm access on Android 12+ and verify the alarm remains scheduled as an inexact fallback; grant access and verify precise scheduling.
+8. Snooze an alarm, then edit, pause and delete it in separate runs; verify no stale snooze fires afterward.
+9. Create a one-time alarm and confirm it disables after firing.
+10. Create a daily alarm and confirm the next occurrence is scheduled after firing.
+11. Create a weekly alarm with selected weekdays and verify the next date.
+12. Create monthly and yearly alarms near month-end and leap-day boundaries.
+13. Select each built-in ringtone category and preview multiple tones.
+14. Select a custom system ringtone and confirm preview and actual alarm playback.
+15. Test vibration enabled and disabled.
+16. Confirm the ringing screen appears over the lock screen when Android permits full-screen alarm intents.
+17. Test snooze, custom snooze duration, maximum snooze count and dismissal.
+18. Test alarm volume ramp and confirm Android's device-level alarm volume is respected.
+19. Export JSON, import it on a clean install and compare alarm fields and repeat rules.
+20. Authorize a test Dropbox account, upload a backup, restore it and disconnect the account.
 19. Authorize a test Google account, upload a Drive backup, restore it and revoke access.
-20. Configure a user's own OpenRouter key, test a free model, test offline fallback and confirm paid model IDs are rejected.
+22. Configure a user's own OpenRouter key, test a free model, test offline fallback and confirm paid model IDs are rejected.
 
 ## Known release gates
 
