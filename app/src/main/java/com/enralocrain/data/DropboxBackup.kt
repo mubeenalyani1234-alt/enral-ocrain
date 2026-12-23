@@ -1,6 +1,5 @@
 package com.enralocrain.data
 
-import com.enralocrain.BuildConfig
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
@@ -10,13 +9,16 @@ import java.net.URL
  * Every user must authorize their own Dropbox account; never share a user access token.
  */
 object DropboxBackup {
-    const val APP_KEY: String = BuildConfig.DROPBOX_APP_KEY
+    private const val MAX_BACKUP_BYTES = 5 * 1024 * 1024
     private const val CONTENT_API = "https://content.dropboxapi.com/2"
     private const val BACKUP_PATH = "/enral-ocrain-backup.json"
 
     fun upload(accessToken: String, backupJson: String): String {
         require(accessToken.isNotBlank()) { "Connect your Dropbox account first." }
         validate(backupJson)
+        require(backupJson.toByteArray(Charsets.UTF_8).size <= MAX_BACKUP_BYTES) {
+            "Backup is too large to upload (maximum 5 MB)."
+        }
         val c = open("$CONTENT_API/files/upload", accessToken).apply {
             doOutput = true
             setRequestProperty("Content-Type", "application/octet-stream")
@@ -37,7 +39,12 @@ object DropboxBackup {
             setRequestProperty("Dropbox-API-Arg", JSONObject().put("path", BACKUP_PATH).toString())
         }
         try {
-            val json = read(c); validate(json); return json
+            val json = read(c)
+            require(json.toByteArray(Charsets.UTF_8).size <= MAX_BACKUP_BYTES) {
+                "Dropbox backup exceeds the 5 MB safety limit."
+            }
+            validate(json)
+            return json
         } finally { c.disconnect() }
     }
 
