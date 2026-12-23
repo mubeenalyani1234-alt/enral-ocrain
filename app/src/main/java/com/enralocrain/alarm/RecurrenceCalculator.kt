@@ -36,9 +36,23 @@ object RecurrenceCalculator {
         val anchorMonth = alarm.recurrenceMonth
             .takeIf { it in 0..11 }
             ?: original.get(Calendar.MONTH)
+        // Accept both the compact keys written by current UI and full weekday
+        // names found in older/imported backups.
         val selectedDays = alarm.repeatDays
             .split(",")
             .map { it.trim().uppercase() }
+            .map { day ->
+                when (day) {
+                    "MONDAY" -> "MON"
+                    "TUESDAY" -> "TUE"
+                    "WEDNESDAY" -> "WED"
+                    "THURSDAY" -> "THU"
+                    "FRIDAY" -> "FRI"
+                    "SATURDAY" -> "SAT"
+                    "SUNDAY" -> "SUN"
+                    else -> day
+                }
+            }
             .filter { it in weekdayKeys.values }
             .toSet()
             .ifEmpty {
