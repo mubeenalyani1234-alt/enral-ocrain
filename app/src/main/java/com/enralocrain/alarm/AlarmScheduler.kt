@@ -56,6 +56,24 @@ class AlarmScheduler(context: Context) {
 
     fun cancel(alarmId: Long) {
         alarmManager.cancel(alarmPendingIntent(alarmId))
+
+        // A snooze uses a separate request code; cancel it too when an alarm is
+        // edited, paused or deleted so a stale snooze cannot ring afterward.
+        val snoozeIntent = Intent(appContext, AlarmReceiver::class.java)
+            .putExtra(AlarmReceiver.EXTRA_ALARM_ID, alarmId)
+            .putExtra(AlarmReceiver.EXTRA_IS_SNOOZE, true)
+        val snoozeOperation = PendingIntent.getBroadcast(
+            appContext,
+            alarmId.toInt() xor SNOOZE_REQUEST_CODE_XOR,
+            snoozeIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or immutableFlag()
+        )
+        alarmManager.cancel(snoozeOperation)
+        snoozeOperation.cancel()
+        runCatching {
+            (appContext.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager)
+                .cancel(alarmId.toInt())
+        }.onFailure { Log.w(TAG, "Could not clear notification for cancelled alarm id=$alarmId", it) }
     }
 
     private fun alarmPendingIntent(alarmId: Long): PendingIntent {
@@ -73,6 +91,7 @@ class AlarmScheduler(context: Context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PendingIntent.FLAG_IMMUTABLE else 0
 
     companion object {
+        private const val SNOOZE_REQUEST_CODE_XOR = 0x5A0
         private const val TAG = "EnralAlarmScheduler"
     }
 }
