@@ -109,6 +109,7 @@ class AlarmReceiver : BroadcastReceiver() {
             .setContentText("Your alarm is ringing")
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setCategory(NotificationCompat.CATEGORY_ALARM)
+            .setOngoing(true)
             .setAutoCancel(false)
             .setContentIntent(fullScreenIntent)
             .setFullScreenIntent(fullScreenIntent, true)
