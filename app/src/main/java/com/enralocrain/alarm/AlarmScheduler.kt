@@ -30,8 +30,10 @@ class AlarmScheduler(context: Context) {
             PendingIntent.FLAG_UPDATE_CURRENT or immutableFlag()
         )
 
-        val exactAllowed = Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
-            alarmManager.canScheduleExactAlarms()
+        val exactAllowed = !AlarmTimingPolicy.shouldUseInexactFallback(
+            Build.VERSION.SDK_INT,
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.S || alarmManager.canScheduleExactAlarms()
+        )
         if (!exactAllowed) {
             scheduleInexactFallback(alarm, operation, "exact-alarm permission is unavailable")
             return
