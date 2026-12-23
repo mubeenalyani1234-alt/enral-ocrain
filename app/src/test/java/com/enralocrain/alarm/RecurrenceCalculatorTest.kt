@@ -170,8 +170,10 @@ class RecurrenceCalculatorTest {
             repeatDays = "MON,FRI",
             repeatInterval = 2
         )
+        // January 19 is the active second week; Friday January 23 is
+        // still in that same active week and is the next selected weekday.
         assertEquals(
-            date(2026, Calendar.FEBRUARY, 2),
+            date(2026, Calendar.JANUARY, 23),
             RecurrenceCalculator.nextOccurrence(alarm, date(2026, Calendar.JANUARY, 20))
         )
     }
@@ -183,8 +185,9 @@ class RecurrenceCalculatorTest {
             repeatType = "DAILY",
             repeatInterval = 3
         )
+        // Three-day cadence anchored on April 3 makes April 6 the next alarm.
         assertEquals(
-            date(2026, Calendar.APRIL, 9, 6),
+            date(2026, Calendar.APRIL, 6, 6),
             RecurrenceCalculator.nextOccurrence(alarm, date(2026, Calendar.APRIL, 5, 7))
         )
     }
