@@ -236,8 +236,21 @@ private fun AlarmHome(
         if (uri != null) scope.launch {
             val result = runCatching {
                 val json = withContext(Dispatchers.IO) {
-                    context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                    val input = context.contentResolver.openInputStream(uri)
                         ?: error("Could not read the selected file.")
+                    input.use { source ->
+                        val output = java.io.ByteArrayOutputStream()
+                        val buffer = ByteArray(8192)
+                        var total = 0
+                        while (true) {
+                            val count = source.read(buffer)
+                            if (count < 0) break
+                            total += count
+                            require(total <= 5 * 1024 * 1024) { "Backup file exceeds the 5 MB safety limit." }
+                            output.write(buffer, 0, count)
+                        }
+                        output.toString(Charsets.UTF_8.name())
+                    }
                 }
                 AlarmBackup.fromJson(json)
             }
