@@ -72,6 +72,18 @@ class AlarmBackupTest {
             .put("triggerAtMillis", 1_900_000_000_000L).put("repeatType", "HOURLY")))
     }
 
+    @Test(expected = IllegalArgumentException::class)
+    fun rejectsNonPositiveAlarmId() {
+        AlarmBackup.fromJson(jsonWithAlarm(JSONObject().put("id", 0)
+            .put("triggerAtMillis", 1_900_000_000_000L)))
+    }
+
+    @Test(expected = IllegalStateException::class)
+    fun rejectsMissingAlarmList() {
+        AlarmBackup.fromJson(JSONObject().put("format", "enral-ocrain-backup")
+            .put("version", 1).toString())
+    }
+
     @Test(expected = IllegalStateException::class)
     fun rejectsNonObjectAlarmEntry() {
         val root = JSONObject().put("format", "enral-ocrain-backup").put("version", 1)
