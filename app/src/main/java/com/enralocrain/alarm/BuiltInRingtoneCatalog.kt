@@ -65,7 +65,6 @@ internal object BuiltInToneSynthesizer {
         val scale = scales[(tone.style / 10) % scales.size]
         val base = 220.0 * (1.0 + ((tone.style % 5) * 0.035))
         val noteDuration = 0.48
-        val notes = (count.toDouble() / sampleRate / noteDuration).toInt().coerceAtLeast(1)
         for (frame in 0 until count) {
             val time = frame.toDouble() / sampleRate
             val noteIndex = (time / noteDuration).toInt() % scale.size
