@@ -51,7 +51,7 @@ abstract class AlarmDatabase : RoomDatabase() {
 
         private val MIGRATION_6_7 = object : Migration(6, 7) {
             override fun migrate(database: SupportSQLiteDatabase) {
-                database.execSQL("ALTER TABLE alarms ADD COLUMN secondRingtoneUri TEXT NOT NULL DEFAULT ''")
+                database.execSQL("ALTER TABLE alarms ADD COLUMN secondRingtoneUri TEXT")
             }
         }
 
