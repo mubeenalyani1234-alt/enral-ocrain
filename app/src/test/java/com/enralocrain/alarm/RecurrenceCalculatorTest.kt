@@ -147,4 +147,73 @@ class RecurrenceCalculatorTest {
         )
     }
 
+
+    @Test
+    fun monthlyIntervalSkipsTheFollowingMonthAfterAClampedOccurrence() {
+        val alarm = AlarmEntity(
+            triggerAtMillis = date(2026, Calendar.JANUARY, 31),
+            repeatType = "MONTHLY",
+            repeatInterval = 2,
+            recurrenceDayOfMonth = 31
+        )
+        assertEquals(
+            date(2026, Calendar.MAY, 31),
+            RecurrenceCalculator.nextOccurrence(alarm, date(2026, Calendar.MARCH, 31, 9))
+        )
+    }
+
+    @Test
+    fun everySecondWeekAdvancesToTheCorrectFutureWeek() {
+        val alarm = AlarmEntity(
+            triggerAtMillis = date(2026, Calendar.JANUARY, 5),
+            repeatType = "WEEKLY",
+            repeatDays = "MON,FRI",
+            repeatInterval = 2
+        )
+        assertEquals(
+            date(2026, Calendar.FEBRUARY, 2),
+            RecurrenceCalculator.nextOccurrence(alarm, date(2026, Calendar.JANUARY, 20))
+        )
+    }
+
+    @Test
+    fun dailyIntervalPreservesOriginalWallClockTime() {
+        val alarm = AlarmEntity(
+            triggerAtMillis = date(2026, Calendar.APRIL, 3, 6),
+            repeatType = "DAILY",
+            repeatInterval = 3
+        )
+        assertEquals(
+            date(2026, Calendar.APRIL, 9, 6),
+            RecurrenceCalculator.nextOccurrence(alarm, date(2026, Calendar.APRIL, 5, 7))
+        )
+    }
+
+    @Test
+    fun monthlyEndOfYearRollsIntoNextCalendarYear() {
+        val alarm = AlarmEntity(
+            triggerAtMillis = date(2026, Calendar.DECEMBER, 31),
+            repeatType = "MONTHLY",
+            recurrenceDayOfMonth = 31
+        )
+        assertEquals(
+            date(2027, Calendar.JANUARY, 31),
+            RecurrenceCalculator.nextOccurrence(alarm, date(2026, Calendar.DECEMBER, 31, 9))
+        )
+    }
+
+    @Test
+    fun yearlyIntervalPreservesTheOriginalAnchor() {
+        val alarm = AlarmEntity(
+            triggerAtMillis = date(2026, Calendar.AUGUST, 22),
+            repeatType = "YEARLY",
+            repeatInterval = 4,
+            recurrenceDayOfMonth = 22,
+            recurrenceMonth = Calendar.AUGUST
+        )
+        assertEquals(
+            date(2030, Calendar.AUGUST, 22),
+            RecurrenceCalculator.nextOccurrence(alarm, date(2027, Calendar.JANUARY, 1))
+        )
+    }
 }
