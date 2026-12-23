@@ -8,6 +8,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.CancellationException
 
 /** OpenRouter free-model client. APK-embedded keys are extractable; use a proxy for public release. */
 object OpenRouterClient {
@@ -18,12 +19,15 @@ object OpenRouterClient {
         withContext(Dispatchers.IO) {
             require(apiKey.isNotBlank()) { "OpenRouter key is not configured in this build." }
             require(prompt.isNotBlank()) { "Message cannot be empty." }
-            val models = runCatching { freeModels() }.getOrDefault(emptyList()) +
-                listOf("meta-llama/llama-3.3-70b-instruct:free", "google/gemma-3-12b-it:free", "qwen/qwen3-4b:free")
+            val models = (runCatching { freeModels() }.getOrDefault(emptyList()) +
+                listOf("meta-llama/llama-3.3-70b-instruct:free", "google/gemma-3-12b-it:free", "qwen/qwen3-4b:free"))
+                .filter { it.endsWith(":free") }
+                .distinct()
             var last: Throwable? = null
             for (model in models.distinct()) {
                 try { return@withContext complete(model, systemPrompt, prompt) }
-                catch (t: Throwable) { last = t }
+                catch (cancelled: CancellationException) { throw cancelled }
+                catch (t: Exception) { last = t }
             }
             throw IllegalStateException("No free OpenRouter model is currently available.", last)
         }
@@ -45,9 +49,13 @@ object OpenRouterClient {
             setRequestProperty("X-Title", "ENRAL OCRAIN")
         }
         try {
-            val body = JSONObject().put("model", model).put("messages", JSONArray()
-                .put(JSONObject().put("role", "system").put("content", system))
-                .put(JSONObject().put("role", "user").put("content", prompt)))
+            require(model.endsWith(":free")) { "Paid models are blocked by ENRAL OCRAIN." }
+            val body = JSONObject().put("model", model)
+                .put("temperature", 0.4)
+                .put("max_tokens", 900)
+                .put("messages", JSONArray()
+                    .put(JSONObject().put("role", "system").put("content", system))
+                    .put(JSONObject().put("role", "user").put("content", prompt)))
             c.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
             return JSONObject(read(c)).optJSONArray("choices")?.optJSONObject(0)
                 ?.optJSONObject("message")?.optString("content")?.takeIf { it.isNotBlank() }
