@@ -15,7 +15,7 @@ This checklist separates checks that have passed in GitHub Actions from checks t
 - [x] Built-in ringtone catalog contains 100 unique offline tones.
 - [x] Android backup rules exclude device-bound credential storage.
 
-## Twenty-step manual acceptance run
+## Twenty-two-step manual acceptance run
 
 Run these checks on a physical device before calling the app release-ready. Record device model, Android version, result and evidence for every step.
 
