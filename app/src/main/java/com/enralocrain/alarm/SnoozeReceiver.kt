@@ -35,10 +35,6 @@ class SnoozeReceiver : BroadcastReceiver() {
                     return@launch
                 }
                 val alarmManager = appContext.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !alarmManager.canScheduleExactAlarms()) {
-                    Log.w(TAG, "Exact alarm access is unavailable; snooze was not scheduled for alarm $alarmId")
-                    return@launch
-                }
                 val snoozeIntent = Intent(appContext, AlarmReceiver::class.java)
                     .putExtra(AlarmReceiver.EXTRA_ALARM_ID, alarmId)
                     .putExtra(AlarmReceiver.EXTRA_IS_SNOOZE, true)
@@ -55,13 +51,27 @@ class SnoozeReceiver : BroadcastReceiver() {
                     Intent(appContext, com.enralocrain.MainActivity::class.java),
                     PendingIntent.FLAG_UPDATE_CURRENT or immutableFlag()
                 )
+
+                val exactAllowed = Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
+                    alarmManager.canScheduleExactAlarms()
                 try {
-                    alarmManager.setAlarmClock(AlarmManager.AlarmClockInfo(triggerAt, showApp), operation)
+                    if (exactAllowed) {
+                        alarmManager.setAlarmClock(AlarmManager.AlarmClockInfo(triggerAt, showApp), operation)
+                    } else {
+                        alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, operation)
+                        Log.w(TAG, "Snooze for alarm $alarmId scheduled inexactly; Android may delay delivery")
+                    }
                 } catch (error: SecurityException) {
-                    Log.e(TAG, "Exact alarm access was revoked while scheduling snooze for alarm $alarmId", error)
-                    return@launch
+                    Log.e(TAG, "Exact snooze scheduling failed for alarm $alarmId; trying inexact fallback", error)
+                    try {
+                        alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, operation)
+                    } catch (fallbackError: SecurityException) {
+                        Log.e(TAG, "Could not schedule snooze fallback for alarm $alarmId", fallbackError)
+                        return@launch
+                    }
                 }
-                // Count and log only after Android confirms the snooze was accepted.
+
+                // Count and log only after Android accepts an exact or inexact schedule.
                 preferences.edit().putInt(snoozeCountKey, usedSnoozes + 1).apply()
                 runCatching { AlarmHistoryLogger.record(appContext, alarmId, "SNOOZE") }
                     .onFailure { Log.w(TAG, "Could not record snooze history", it) }
