@@ -1167,9 +1167,9 @@ private fun AlarmHome(
                     }, enabled = !dropboxBusy, modifier = Modifier.fillMaxWidth()) { Text("Restore from Dropbox") }
                     OutlinedButton(
                         onClick = {
-                            CredentialVault.remove(DropboxOAuth.KEY_ACCESS)
-                            CredentialVault.remove(DropboxOAuth.KEY_REFRESH)
-                            dropboxMessage = "Dropbox disconnected from this device."
+                            DropboxOAuth.disconnect()
+                            dropboxAppKey = ""
+                            dropboxMessage = "Dropbox disconnected and saved credentials cleared from this device."
                         },
                         enabled = !dropboxBusy,
                         modifier = Modifier.fillMaxWidth()
