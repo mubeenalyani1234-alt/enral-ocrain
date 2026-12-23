@@ -20,8 +20,7 @@ object OpenRouterClient {
             require(prompt.isNotBlank()) { "Message cannot be empty." }
             val models = (runCatching { freeModels() }.getOrDefault(emptyList()) +
                 listOf("meta-llama/llama-3.3-70b-instruct:free", "google/gemma-3-12b-it:free", "qwen/qwen3-4b:free"))
-                .filter { it.endsWith(":free") }
-                .distinct()
+                .let(FreeModelPolicy::filter)
             var last: Throwable? = null
             for (model in models.distinct()) {
                 try { return@withContext complete(model, systemPrompt, prompt) }
@@ -48,7 +47,7 @@ object OpenRouterClient {
             setRequestProperty("X-Title", "ENRAL OCRAIN")
         }
         try {
-            require(model.endsWith(":free")) { "Paid models are blocked by ENRAL OCRAIN." }
+            require(FreeModelPolicy.isAllowed(model)) { "Paid models are blocked by ENRAL OCRAIN." }
             val body = JSONObject().put("model", model)
                 .put("temperature", 0.4)
                 .put("max_tokens", 900)
