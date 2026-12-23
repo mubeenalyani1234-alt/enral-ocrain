@@ -32,3 +32,8 @@ Official setup guidance:
 - https://developers.google.com/workspace/drive/api/guides/appdata
 
 The cloud buttons perform manual upload and restore. Automatic background backup is not enabled yet. The app stores one backup file in its private Drive app-data area; it is not visible in the normal Drive file list.
+
+
+## Cloud and AI integrations
+
+Setup instructions, permissions, security notes and backup limits: [Integration setup guide](docs/INTEGRATIONS_SETUP.md).
