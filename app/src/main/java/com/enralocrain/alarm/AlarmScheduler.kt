@@ -14,12 +14,13 @@ class AlarmScheduler(context: Context) {
     private val alarmManager =
         appContext.getSystemService(Context.ALARM_SERVICE) as AlarmManager
 
+    /**
+     * Prefer user-visible exact alarm-clock scheduling. If Android 12+ exact-alarm
+     * access is unavailable, retain a best-effort inexact alarm instead of silently
+     * dropping the user's saved alarm. The OS may delay this fallback.
+     */
     fun schedule(alarm: AlarmEntity) {
         if (!alarm.enabled || alarm.triggerAtMillis <= System.currentTimeMillis()) return
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !alarmManager.canScheduleExactAlarms()) {
-            Log.w(TAG, "Exact alarm access is unavailable; alarm id=${alarm.id} was not scheduled")
-            return
-        }
 
         val operation = alarmPendingIntent(alarm.id)
         val showApp = PendingIntent.getActivity(
@@ -29,11 +30,27 @@ class AlarmScheduler(context: Context) {
             PendingIntent.FLAG_UPDATE_CURRENT or immutableFlag()
         )
 
-        val info = AlarmManager.AlarmClockInfo(alarm.triggerAtMillis, showApp)
+        val exactAllowed = Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
+            alarmManager.canScheduleExactAlarms()
+        if (!exactAllowed) {
+            scheduleInexactFallback(alarm, operation, "exact-alarm permission is unavailable")
+            return
+        }
+
         try {
-            alarmManager.setAlarmClock(info, operation)
+            alarmManager.setAlarmClock(AlarmManager.AlarmClockInfo(alarm.triggerAtMillis, showApp), operation)
         } catch (error: SecurityException) {
-            Log.e(TAG, "Exact alarm access was revoked before scheduling id=${alarm.id}", error)
+            Log.e(TAG, "Exact alarm access was revoked before scheduling id=${alarm.id}; using inexact fallback", error)
+            scheduleInexactFallback(alarm, operation, "exact scheduling raised SecurityException")
+        }
+    }
+
+    private fun scheduleInexactFallback(alarm: AlarmEntity, operation: PendingIntent, reason: String) {
+        try {
+            alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, alarm.triggerAtMillis, operation)
+            Log.w(TAG, "Alarm id=${alarm.id} scheduled inexactly because $reason; Android may delay delivery")
+        } catch (error: SecurityException) {
+            Log.e(TAG, "Could not schedule even an inexact fallback for alarm id=${alarm.id}", error)
         }
     }
 
