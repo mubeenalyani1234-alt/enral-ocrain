@@ -42,6 +42,21 @@ object DropboxOAuth {
     fun takeState(): String? = CredentialVault.get(KEY_STATE)
     fun clearFlow() { CredentialVault.remove(KEY_VERIFIER); CredentialVault.remove(KEY_STATE) }
 
+    fun matchesState(returned: String?, expected: String?): Boolean {
+        if (returned.isNullOrBlank() || expected.isNullOrBlank()) return false
+        return MessageDigest.isEqual(
+            returned.toByteArray(Charsets.UTF_8),
+            expected.toByteArray(Charsets.UTF_8)
+        )
+    }
+
+    fun disconnect() {
+        clearFlow()
+        CredentialVault.remove(KEY_ACCESS)
+        CredentialVault.remove(KEY_REFRESH)
+        CredentialVault.remove(KEY_APP)
+    }
+
     /** Refreshes the short-lived access token using the user's long-lived refresh token. */
     fun getAccessToken(): String {
         val refresh = CredentialVault.get(KEY_REFRESH)
