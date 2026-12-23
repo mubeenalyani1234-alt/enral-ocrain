@@ -16,6 +16,7 @@ class AlarmBackupTest {
         repeatType = "WEEKLY",
         repeatDays = "MONDAY,FRIDAY",
         ringtoneUri = "content://media/alarm/1",
+        secondRingtoneUri = "enral-tone://builtin/42",
         vibrationEnabled = false,
         recurrenceDayOfMonth = 12,
         recurrenceMonth = 5,
@@ -34,6 +35,16 @@ class AlarmBackupTest {
 
     @Test fun emptyBackupRoundTrips() {
         assertTrue(AlarmBackup.fromJson(AlarmBackup.toJson(emptyList())).isEmpty())
+    }
+
+    @Test fun secondRingtoneIsPreservedByBackupRoundTrip() {
+        val restored = AlarmBackup.fromJson(AlarmBackup.toJson(listOf(alarm()))).single()
+        assertEquals("enral-tone://builtin/42", restored.secondRingtoneUri)
+    }
+
+    @Test fun legacyBackupWithoutSecondRingtoneRemainsCompatible() {
+        val legacy = jsonWithAlarm(JSONObject().put("id", 1).put("triggerAtMillis", 1_900_000_000_000L))
+        assertNull(AlarmBackup.fromJson(legacy).single().secondRingtoneUri)
     }
 
     @Test fun nullRingtoneIsPreserved() {
@@ -101,6 +112,13 @@ class AlarmBackupTest {
     fun rejectsOverlongRingtoneUri() {
         val item = JSONObject().put("id", 1).put("triggerAtMillis", 1_900_000_000_000L)
             .put("ringtoneUri", "content://".padEnd(2_049, 'x'))
+        AlarmBackup.fromJson(jsonWithAlarm(item))
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun rejectsOverlongSecondRingtoneUri() {
+        val item = JSONObject().put("id", 1).put("triggerAtMillis", 1_900_000_000_000L)
+            .put("secondRingtoneUri", "content://".padEnd(2_049, 120.toChar()))
         AlarmBackup.fromJson(jsonWithAlarm(item))
     }
 
