@@ -54,3 +54,8 @@ GitHub Actions runs Android lint, JVM unit tests and debug APK assembly on pushe
 ## Alarm permission fallback
 
 On Android 12 and newer, Android may deny exact-alarm access until the user grants it in system settings. ENRAL OCRAIN keeps an enabled alarm scheduled with an inexact allow-while-idle fallback when exact access is unavailable. Android may delay this fallback, so grant **Alarms & reminders** access for precise delivery. Snoozes use the same fallback policy. Editing, pausing or deleting an alarm also cancels any pending snooze for that alarm.
+
+## Diagnostics and release status
+
+- [Alarm delivery troubleshooting](docs/ALARM_DELIVERY_TROUBLESHOOTING.md)
+- [Release readiness and remaining gates](docs/RELEASE_READINESS.md)
