@@ -1097,14 +1097,14 @@ private fun AlarmHome(
                         }
                     }, modifier = Modifier.fillMaxWidth()) { Text("Connect Dropbox account") }
                     Button(onClick = {
-                        val token = CredentialVault.get(DropboxOAuth.KEY_ACCESS)
-                        if (token.isNullOrBlank()) {
+                        if (CredentialVault.get(DropboxOAuth.KEY_REFRESH).isNullOrBlank() && CredentialVault.get(DropboxOAuth.KEY_ACCESS).isNullOrBlank()) {
                             dropboxMessage = "Connect Dropbox first."
                         } else {
                             dropboxBusy = true
                             scope.launch {
                                 val result = runCatching {
                                     withContext(Dispatchers.IO) {
+                                        val token = DropboxOAuth.getAccessToken()
                                         val snapshot = dao.getAll()
                                         DropboxBackup.upload(token, AlarmBackup.toJson(snapshot))
                                         "Dropbox backup uploaded • ${snapshot.size} alarm(s)."
@@ -1118,14 +1118,16 @@ private fun AlarmHome(
                         Text(if (dropboxBusy) "Please wait..." else "Back up to Dropbox")
                     }
                     OutlinedButton(onClick = {
-                        val token = CredentialVault.get(DropboxOAuth.KEY_ACCESS)
-                        if (token.isNullOrBlank()) {
+                        if (CredentialVault.get(DropboxOAuth.KEY_REFRESH).isNullOrBlank() && CredentialVault.get(DropboxOAuth.KEY_ACCESS).isNullOrBlank()) {
                             dropboxMessage = "Connect Dropbox first."
                         } else {
                             dropboxBusy = true
                             scope.launch {
                                 val result = runCatching {
-                                    withContext(Dispatchers.IO) { AlarmBackup.fromJson(DropboxBackup.download(token)) }
+                                    withContext(Dispatchers.IO) {
+                                        val token = DropboxOAuth.getAccessToken()
+                                        AlarmBackup.fromJson(DropboxBackup.download(token))
+                                    }
                                 }
                                 result.onSuccess { restored ->
                                     pendingRestore = restored
