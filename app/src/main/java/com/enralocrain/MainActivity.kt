@@ -84,6 +84,9 @@ import com.enralocrain.data.AlarmDatabase
 import com.enralocrain.data.AlarmEntity
 import com.enralocrain.data.AlarmBackup
 import com.enralocrain.data.GoogleDriveBackup
+import com.enralocrain.data.DropboxBackup
+import com.enralocrain.data.DropboxOAuth
+import com.enralocrain.security.CredentialVault
 import com.enralocrain.widget.UpcomingAlarmWidgetProvider
 import com.enralocrain.ui.theme.EnralTheme
 import com.enralocrain.ui.theme.NextAlarmCountdown
@@ -205,6 +208,10 @@ private fun AlarmHome(
     var driveMessage by remember { mutableStateOf("Google Drive is ready when you connect it.") }
     var driveBusy by remember { mutableStateOf(false) }
     var pendingDriveAction by remember { mutableStateOf("UPLOAD") }
+    var openRouterKey by remember { mutableStateOf(CredentialVault.get("openrouter_api_key").orEmpty()) }
+    var dropboxAppKey by remember { mutableStateOf(CredentialVault.get(DropboxOAuth.KEY_APP).orEmpty()) }
+    var dropboxMessage by remember { mutableStateOf(if (CredentialVault.get(DropboxOAuth.KEY_ACCESS).isNullOrBlank()) "Dropbox is not connected." else "Dropbox account connected.") }
+    var dropboxBusy by remember { mutableStateOf(false) }
 
     val exportBackupLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         if (uri != null) scope.launch {
@@ -1050,6 +1057,86 @@ private fun AlarmHome(
                     }
                     Text(backupMessage, color = Muted, fontSize = 11.sp)
                     Text("Restore replaces the alarms currently saved on this phone.", color = Color(0xFFB36A20), fontSize = 11.sp)
+                    androidx.compose.material3.HorizontalDivider()
+                    Text("OPENROUTER AI • FREE MODELS ONLY", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    OutlinedTextField(
+                        value = openRouterKey,
+                        onValueChange = { openRouterKey = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("OpenRouter API key") },
+                        placeholder = { Text("sk-or-v1-…") },
+                        visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                        singleLine = true
+                    )
+                    Button(onClick = {
+                        if (openRouterKey.isBlank()) {
+                            CredentialVault.remove("openrouter_api_key")
+                            Toast.makeText(context, "OpenRouter key cleared.", Toast.LENGTH_SHORT).show()
+                        } else {
+                            CredentialVault.put("openrouter_api_key", openRouterKey.trim())
+                            Toast.makeText(context, "OpenRouter key saved securely on this device.", Toast.LENGTH_SHORT).show()
+                        }
+                    }, modifier = Modifier.fillMaxWidth()) { Text("Save OpenRouter key") }
+                    Text("Only models marked :free are selected. Your key is encrypted with Android Keystore on this phone.", color = Muted, fontSize = 10.sp)
+                    androidx.compose.material3.HorizontalDivider()
+                    Text("DROPBOX CLOUD BACKUP", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    OutlinedTextField(
+                        value = dropboxAppKey,
+                        onValueChange = { dropboxAppKey = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("Dropbox app key") },
+                        singleLine = true
+                    )
+                    Button(onClick = {
+                        if (dropboxAppKey.isBlank()) {
+                            Toast.makeText(context, "Enter your Dropbox app key first.", Toast.LENGTH_LONG).show()
+                        } else {
+                            CredentialVault.put(DropboxOAuth.KEY_APP, dropboxAppKey.trim())
+                            runCatching { DropboxOAuth.start(context, dropboxAppKey.trim()) }
+                                .onFailure { dropboxMessage = it.localizedMessage ?: "Could not start Dropbox authorization." }
+                        }
+                    }, modifier = Modifier.fillMaxWidth()) { Text("Connect Dropbox account") }
+                    Button(onClick = {
+                        val token = CredentialVault.get(DropboxOAuth.KEY_ACCESS)
+                        if (token.isNullOrBlank()) {
+                            dropboxMessage = "Connect Dropbox first."
+                        } else {
+                            dropboxBusy = true
+                            scope.launch {
+                                val result = runCatching {
+                                    withContext(Dispatchers.IO) {
+                                        val snapshot = dao.getAll()
+                                        DropboxBackup.upload(token, AlarmBackup.toJson(snapshot))
+                                        "Dropbox backup uploaded • ${snapshot.size} alarm(s)."
+                                    }
+                                }
+                                dropboxMessage = result.getOrElse { "Dropbox backup failed: ${it.localizedMessage ?: "unknown error"}" }
+                                dropboxBusy = false
+                            }
+                        }
+                    }, enabled = !dropboxBusy, modifier = Modifier.fillMaxWidth()) {
+                        Text(if (dropboxBusy) "Please wait..." else "Back up to Dropbox")
+                    }
+                    OutlinedButton(onClick = {
+                        val token = CredentialVault.get(DropboxOAuth.KEY_ACCESS)
+                        if (token.isNullOrBlank()) {
+                            dropboxMessage = "Connect Dropbox first."
+                        } else {
+                            dropboxBusy = true
+                            scope.launch {
+                                val result = runCatching {
+                                    withContext(Dispatchers.IO) { AlarmBackup.fromJson(DropboxBackup.download(token)) }
+                                }
+                                result.onSuccess { restored ->
+                                    pendingRestore = restored
+                                    dropboxMessage = "Backup found: ${restored.size} alarm(s). Confirm restore to replace current alarms."
+                                }.onFailure { dropboxMessage = "Dropbox restore failed: ${it.localizedMessage ?: "unknown error"}" }
+                                dropboxBusy = false
+                            }
+                        }
+                    }, enabled = !dropboxBusy, modifier = Modifier.fillMaxWidth()) { Text("Restore from Dropbox") }
+                    Text(dropboxMessage, color = Muted, fontSize = 11.sp)
+                    Text("Create a Dropbox app with files.content.read and files.content.write permissions. Register redirect URI: ${DropboxOAuth.REDIRECT_URI}", color = Muted, fontSize = 10.sp)
                     androidx.compose.material3.HorizontalDivider()
                     Text("GOOGLE DRIVE CLOUD BACKUP", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                     Button(onClick = { requestDriveAccess("UPLOAD") }, enabled = !driveBusy, modifier = Modifier.fillMaxWidth()) {
