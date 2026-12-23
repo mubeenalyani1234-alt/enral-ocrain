@@ -15,7 +15,7 @@ data class AlarmEntity(
     val repeatDays: String = "",
     val ringtoneUri: String? = null,
     // Optional second tone for the alternating X/Y alarm mode.
-    @ColumnInfo(defaultValue = "") val secondRingtoneUri: String? = null,
+    val secondRingtoneUri: String? = null,
     @ColumnInfo(defaultValue = "1") val vibrationEnabled: Boolean = true,
     @ColumnInfo(defaultValue = "0") val recurrenceDayOfMonth: Int = 0,
     @ColumnInfo(defaultValue = "-1") val recurrenceMonth: Int = -1,
