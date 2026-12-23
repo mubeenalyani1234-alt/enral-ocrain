@@ -12,6 +12,7 @@ import kotlinx.coroutines.CancellationException
 /** OpenRouter free-model client. APK-embedded keys are extractable; use a proxy for public release. */
 object OpenRouterClient {
     private const val BASE = "https://openrouter.ai/api/v1"
+    private const val MAX_RESPONSE_BYTES = 1024 * 1024
     private val apiKey get() = CredentialVault.get("openrouter_api_key")?.takeIf { it.isNotBlank() }.orEmpty()
 
     suspend fun ask(prompt: String, systemPrompt: String = "You are ENRAL OCRAIN's helpful AI assistant."): String =
@@ -71,7 +72,19 @@ object OpenRouterClient {
     private fun read(c: HttpURLConnection): String {
         val status = c.responseCode
         val stream = if (status in 200..299) c.inputStream else c.errorStream
-        val body = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+        val body = stream?.use { input ->
+            val output = java.io.ByteArrayOutputStream()
+            val buffer = ByteArray(8192)
+            var total = 0
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                total += count
+                require(total <= MAX_RESPONSE_BYTES) { "OpenRouter response exceeds the 1 MB safety limit." }
+                output.write(buffer, 0, count)
+            }
+            output.toString(Charsets.UTF_8.name())
+        }.orEmpty()
         if (status !in 200..299) {
             val msg = runCatching { JSONObject(body).optJSONObject("error")?.optString("message") }.getOrNull()
             error(msg?.takeIf { it.isNotBlank() } ?: "OpenRouter HTTP $status")
