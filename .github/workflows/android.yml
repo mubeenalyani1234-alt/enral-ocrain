@@ -9,7 +9,7 @@ concurrency:
 
 on:
   push:
-    branches: [ "main", "feature/premium-ui-foundation" ]
+    branches: [ "main" ]
   pull_request:
     branches: [ "main" ]
   workflow_dispatch:
