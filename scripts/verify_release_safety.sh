@@ -6,6 +6,8 @@ MANIFEST_FILE="app/src/main/AndroidManifest.xml"
 SCHEDULER_FILE="app/src/main/java/com/enralocrain/alarm/AlarmScheduler.kt"
 SNOOZE_FILE="app/src/main/java/com/enralocrain/alarm/SnoozeReceiver.kt"
 TIMING_POLICY_TEST="app/src/test/java/com/enralocrain/alarm/AlarmTimingPolicyTest.kt"
+BACKUP_FILE="app/src/main/java/com/enralocrain/data/AlarmBackup.kt"
+SNOOZE_POLICY="app/src/main/java/com/enralocrain/alarm/SnoozePolicy.kt"
 
 fail() {
   echo "Release safety check failed: $1" >&2
@@ -35,6 +37,12 @@ grep -q 'setAndAllowWhileIdle' "$SCHEDULER_FILE" || fail "Alarm scheduling must 
 grep -q 'setAndAllowWhileIdle' "$SNOOZE_FILE" || fail "Snooze scheduling must retain the inexact fallback."
 grep -q 'SNOOZE_REQUEST_CODE_XOR' "$SCHEDULER_FILE" || fail "Cancelling an alarm must also cancel its pending snooze."
 [[ -f "$TIMING_POLICY_TEST" ]] || fail "Exact-alarm permission policy regression tests are missing."
+[[ -f "$BACKUP_FILE" ]] || fail "Backup import validation is missing."
+[[ -f "$SNOOZE_POLICY" ]] || fail "Shared snooze-limit policy is missing."
+grep -q 'MAX_LABEL_LENGTH = 80' "$BACKUP_FILE" || fail "Imported alarm labels must have a strict length bound."
+grep -q 'MAX_RINGTONE_URI_LENGTH = 2_048' "$BACKUP_FILE" || fail "Imported ringtone URIs must have a strict length bound."
+grep -q 'MAX_REPEAT_DAYS_LENGTH = 128' "$BACKUP_FILE" || fail "Imported repeat-day data must have a strict length bound."
+grep -q 'SnoozePolicy.isLimitReached' "$SNOOZE_FILE" || fail "Snooze receiver must enforce the shared snooze limit."
 
 if grep -Eq 'android:usesCleartextTraffic="true"' "$MANIFEST_FILE"; then
   fail "Cleartext HTTP traffic must not be enabled in the app manifest."
