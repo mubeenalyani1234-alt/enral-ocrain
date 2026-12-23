@@ -30,7 +30,7 @@ class AlarmRingingActivity : Activity() {
     private var vibrationEnabled: Boolean = true
     private val volumeHandler = Handler(Looper.getMainLooper())
     private var volumeStep = 0
-    private var initialVolume = 0.15f
+    private var initialVolume = 1.0f
     private var rampIntervalMs = 1_000L
     private val volumeRamp = object : Runnable {
         override fun run() {
@@ -60,7 +60,7 @@ class AlarmRingingActivity : Activity() {
         alarmId = intent.getLongExtra(AlarmReceiver.EXTRA_ALARM_ID, -1L)
         vibrationEnabled = intent.getBooleanExtra(EXTRA_VIBRATION_ENABLED, true)
         val volumePreferences = getSharedPreferences("enral_settings", MODE_PRIVATE)
-        initialVolume = volumePreferences.getInt("alarm_start_volume_percent", 15).coerceIn(5, 50) / 100f
+        initialVolume = volumePreferences.getInt("alarm_start_volume_percent", 100).coerceIn(5, 100) / 100f
         val rampSeconds = volumePreferences.getInt("alarm_volume_ramp_seconds", 12).coerceIn(5, 60)
         rampIntervalMs = (rampSeconds * 1_000L / VOLUME_RAMP_STEPS).coerceAtLeast(100L)
 
