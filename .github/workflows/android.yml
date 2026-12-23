@@ -1,12 +1,17 @@
 name: Android CI
 
+permissions:
+  contents: read
+
 concurrency:
-  group: android-ci-${{ github.ref_name }}
+  group: android-ci-${{ github.event.pull_request.head.ref || github.ref_name }}
   cancel-in-progress: true
 
 on:
   push:
     branches: [ "main", "feature/premium-ui-foundation" ]
+  pull_request:
+    branches: [ "main" ]
   workflow_dispatch:
 
 jobs:
@@ -57,9 +62,14 @@ jobs:
       - name: Build debug APK
         run: gradle assembleDebug
 
+      - name: Generate debug APK checksum
+        run: sha256sum app/build/outputs/apk/debug/app-debug.apk > app/build/outputs/apk/debug/app-debug.apk.sha256
+
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
           name: enral-ocrain-debug-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: |
+            app/build/outputs/apk/debug/app-debug.apk
+            app/build/outputs/apk/debug/app-debug.apk.sha256
           retention-days: 14
