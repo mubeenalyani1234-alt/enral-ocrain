@@ -43,6 +43,13 @@ class BuiltInRingtoneCatalogTest {
         assertNotEquals(first.toList(), second.toList())
     }
 
+    @Test fun namesAreUniqueAndInvalidUrisAreRejected() {
+        assertEquals(100, BuiltInRingtoneCatalog.all.map { it.name }.distinct().size)
+        assertEquals(null, BuiltInRingtoneCatalog.idFromUri(null))
+        assertEquals(null, BuiltInRingtoneCatalog.idFromUri("content://media/alarm/1"))
+        assertEquals(null, BuiltInRingtoneCatalog.idFromUri("enral-tone://builtin/not-a-number"))
+    }
+
     @Test fun synthesisIsDeterministicForOfflinePlayback() {
         val tone = BuiltInRingtoneCatalog.find(42)!!
         val first = BuiltInToneSynthesizer.render(tone, sampleRate = 8_000)
