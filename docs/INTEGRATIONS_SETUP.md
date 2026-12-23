@@ -25,7 +25,7 @@ Each person authorizes their own Dropbox account. Never distribute a personal Dr
 
 ## Backup format and limits
 
-The backup is versioned JSON and contains alarm scheduling fields. Dropbox transfers are limited to 5 MiB. A restore validates the format, version, alarm IDs, trigger timestamps and repeat types before changing the local database. Imported labels are limited to 80 characters, repeat-day data to 128 characters, ringtone URIs to 2,048 characters, and categories to 24 characters. These bounds protect local storage from oversized individual fields even when the overall backup is within the transfer limit.
+The backup is versioned JSON and contains alarm scheduling fields. Dropbox transfers are limited to 5 MiB. A restore validates the format, version, alarm IDs, trigger timestamps and repeat types before changing the local database. Imported labels are limited to 80 characters, repeat-day data to 128 characters, ringtone URIs to 2,048 characters, and categories to 24 characters. Newer backups also preserve an optional second ringtone URI; older version-1 backups without that field continue to restore with the second tone unset. These bounds protect local storage from oversized individual fields even when the overall backup is within the transfer limit.
 
 ## Build and CI
 
