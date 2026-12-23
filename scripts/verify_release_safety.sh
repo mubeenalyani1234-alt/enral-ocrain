@@ -8,6 +8,8 @@ SNOOZE_FILE="app/src/main/java/com/enralocrain/alarm/SnoozeReceiver.kt"
 TIMING_POLICY_TEST="app/src/test/java/com/enralocrain/alarm/AlarmTimingPolicyTest.kt"
 BACKUP_FILE="app/src/main/java/com/enralocrain/data/AlarmBackup.kt"
 SNOOZE_POLICY="app/src/main/java/com/enralocrain/alarm/SnoozePolicy.kt"
+BACKUP_TEST="app/src/test/java/com/enralocrain/data/AlarmBackupTest.kt"
+SNOOZE_POLICY_TEST="app/src/test/java/com/enralocrain/alarm/SnoozePolicyTest.kt"
 
 fail() {
   echo "Release safety check failed: $1" >&2
@@ -39,6 +41,8 @@ grep -q 'SNOOZE_REQUEST_CODE_XOR' "$SCHEDULER_FILE" || fail "Cancelling an alarm
 [[ -f "$TIMING_POLICY_TEST" ]] || fail "Exact-alarm permission policy regression tests are missing."
 [[ -f "$BACKUP_FILE" ]] || fail "Backup import validation is missing."
 [[ -f "$SNOOZE_POLICY" ]] || fail "Shared snooze-limit policy is missing."
+[[ -f "$BACKUP_TEST" ]] || fail "Backup import regression tests are missing."
+[[ -f "$SNOOZE_POLICY_TEST" ]] || fail "Snooze-limit regression tests are missing."
 grep -q 'MAX_LABEL_LENGTH = 80' "$BACKUP_FILE" || fail "Imported alarm labels must have a strict length bound."
 grep -q 'MAX_RINGTONE_URI_LENGTH = 2_048' "$BACKUP_FILE" || fail "Imported ringtone URIs must have a strict length bound."
 grep -q 'MAX_REPEAT_DAYS_LENGTH = 128' "$BACKUP_FILE" || fail "Imported repeat-day data must have a strict length bound."
