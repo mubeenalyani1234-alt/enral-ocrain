@@ -43,6 +43,7 @@ Run these checks on a physical device before calling the app release-ready. Reco
 ## Known release gates
 
 - Physical-device execution of the twenty-step checklist has not yet been evidenced by CI.
+- When exact-alarm access is denied on Android 12+, ENRAL OCRAIN now retains the alarm using Android's inexact allow-while-idle fallback; delivery may be delayed until exact access is granted.
 - Dropbox and Google Drive OAuth require provider-side app configuration and a real user authorization test.
 - OpenRouter requires each user to supply their own key; do not embed a shared personal key in the APK.
 - The current alarm data model stores one ringtone URI per alarm. Alternating dual-ringtone X/Y playback is not yet implemented.
