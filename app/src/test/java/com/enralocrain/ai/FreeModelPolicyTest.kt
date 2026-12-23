@@ -1,0 +1,30 @@
+package com.enralocrain.ai
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class FreeModelPolicyTest {
+    @Test fun allowsFreeModelSuffix() {
+        assertTrue(FreeModelPolicy.isAllowed("vendor/model:free"))
+    }
+
+    @Test fun blocksPaidModelIds() {
+        assertFalse(FreeModelPolicy.isAllowed("vendor/model"))
+        assertFalse(FreeModelPolicy.isAllowed("vendor/model:paid"))
+    }
+
+    @Test fun blocksBlankAndMalformedIds() {
+        assertFalse(FreeModelPolicy.isAllowed(""))
+        assertFalse(FreeModelPolicy.isAllowed(" "))
+        assertFalse(FreeModelPolicy.isAllowed("vendor/model :free"))
+    }
+
+    @Test fun filterRemovesPaidModelsAndDuplicates() {
+        assertEquals(
+            listOf("a/model:free", "b/model:free"),
+            FreeModelPolicy.filter(listOf("a/model:free", "paid/model", "a/model:free", "b/model:free"))
+        )
+    }
+}
