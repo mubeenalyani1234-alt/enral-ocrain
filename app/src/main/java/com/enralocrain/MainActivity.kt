@@ -75,6 +75,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.runtime.DisposableEffect
 import com.enralocrain.ai.AiAssistantActivity
+import com.enralocrain.ai.OpenRouterClient
 import com.enralocrain.alarm.AlarmScheduler
 import com.enralocrain.alarm.BuiltInRingtoneCatalog
 import com.enralocrain.alarm.BuiltInTonePlayer
@@ -212,6 +213,8 @@ private fun AlarmHome(
     var dropboxAppKey by remember { mutableStateOf(CredentialVault.get(DropboxOAuth.KEY_APP).orEmpty()) }
     var dropboxMessage by remember { mutableStateOf(if (CredentialVault.get(DropboxOAuth.KEY_ACCESS).isNullOrBlank()) "Dropbox is not connected." else "Dropbox account connected.") }
     var dropboxBusy by remember { mutableStateOf(false) }
+    var openRouterTestBusy by remember { mutableStateOf(false) }
+    var openRouterStatus by remember { mutableStateOf("OpenRouter is not tested on this device yet.") }
 
     val exportBackupLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         if (uri != null) scope.launch {
@@ -1077,6 +1080,31 @@ private fun AlarmHome(
                             Toast.makeText(context, "OpenRouter key saved securely on this device.", Toast.LENGTH_SHORT).show()
                         }
                     }, modifier = Modifier.fillMaxWidth()) { Text("Save OpenRouter key") }
+                    OutlinedButton(
+                        onClick = {
+                            if (openRouterKey.isBlank() && CredentialVault.get("openrouter_api_key").isNullOrBlank()) {
+                                openRouterStatus = "Add and save an OpenRouter key first."
+                            } else {
+                                if (openRouterKey.isNotBlank()) CredentialVault.put("openrouter_api_key", openRouterKey.trim())
+                                openRouterTestBusy = true
+                                scope.launch {
+                                    val result = runCatching {
+                                        withContext(Dispatchers.IO) {
+                                            OpenRouterClient.ask("Reply with exactly: ENRAL OCRAIN connection successful.")
+                                        }
+                                    }
+                                    openRouterStatus = result.fold(
+                                        onSuccess = { "Connected. Free AI model replied: " + it.take(120) },
+                                        onFailure = { "Connection failed: ${it.localizedMessage ?: "unknown error"}" }
+                                    )
+                                    openRouterTestBusy = false
+                                }
+                            }
+                        },
+                        enabled = !openRouterTestBusy,
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text(if (openRouterTestBusy) "Testing connection..." else "Test OpenRouter connection") }
+                    Text(openRouterStatus, color = Muted, fontSize = 11.sp)
                     Text("Only models marked :free are selected. Your key is encrypted with Android Keystore on this phone.", color = Muted, fontSize = 10.sp)
                     androidx.compose.material3.HorizontalDivider()
                     Text("DROPBOX CLOUD BACKUP", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
@@ -1137,6 +1165,15 @@ private fun AlarmHome(
                             }
                         }
                     }, enabled = !dropboxBusy, modifier = Modifier.fillMaxWidth()) { Text("Restore from Dropbox") }
+                    OutlinedButton(
+                        onClick = {
+                            CredentialVault.remove(DropboxOAuth.KEY_ACCESS)
+                            CredentialVault.remove(DropboxOAuth.KEY_REFRESH)
+                            dropboxMessage = "Dropbox disconnected from this device."
+                        },
+                        enabled = !dropboxBusy,
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Disconnect Dropbox") }
                     Text(dropboxMessage, color = Muted, fontSize = 11.sp)
                     Text("Create a Dropbox app with files.content.read and files.content.write permissions. Register redirect URI: ${DropboxOAuth.REDIRECT_URI}", color = Muted, fontSize = 10.sp)
                     androidx.compose.material3.HorizontalDivider()
