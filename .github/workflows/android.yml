@@ -28,6 +28,15 @@ jobs:
       - name: Run unit tests
         run: gradle testDebugUnitTest
 
+      - name: Upload unit test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: enral-ocrain-test-reports
+          path: app/build/reports/tests/testDebugUnitTest/
+          if-no-files-found: ignore
+          retention-days: 14
+
       - name: Build debug APK
         run: gradle assembleDebug
 
@@ -36,3 +45,4 @@ jobs:
         with:
           name: enral-ocrain-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 14
