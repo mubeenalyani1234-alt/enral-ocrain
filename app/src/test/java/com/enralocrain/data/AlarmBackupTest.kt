@@ -72,7 +72,7 @@ class AlarmBackupTest {
             .put("triggerAtMillis", 1_900_000_000_000L).put("repeatType", "HOURLY")))
     }
 
-    @Test(expected = IllegalArgumentException::class)
+    @Test(expected = IllegalStateException::class)
     fun rejectsNonObjectAlarmEntry() {
         val root = JSONObject().put("format", "enral-ocrain-backup").put("version", 1)
             .put("alarms", JSONArray().put("not-an-object"))
