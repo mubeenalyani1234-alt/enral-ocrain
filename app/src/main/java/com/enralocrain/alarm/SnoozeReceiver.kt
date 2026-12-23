@@ -29,9 +29,8 @@ class SnoozeReceiver : BroadcastReceiver() {
                 val usedSnoozes = preferences.getInt(snoozeCountKey, 0)
                 val maximumSnoozes = preferences.getInt(KEY_MAX_SNOOZES, DEFAULT_MAX_SNOOZES)
                     .coerceIn(MIN_MAX_SNOOZES, MAX_MAX_SNOOZES)
-                if (usedSnoozes >= maximumSnoozes) {
-                    Log.i(TAG, "Snooze limit reached for alarm $alarmId")
-                    appContext.sendBroadcast(Intent(AlarmRingingActivity.ACTION_FINISH).setPackage(appContext.packageName))
+                if (SnoozePolicy.isLimitReached(usedSnoozes, maximumSnoozes)) {
+                    Log.i(TAG, "Snooze limit reached for alarm $alarmId; leaving the alarm ringing until dismissal")
                     return@launch
                 }
                 val alarmManager = appContext.getSystemService(Context.ALARM_SERVICE) as AlarmManager
