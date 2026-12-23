@@ -45,6 +45,8 @@ grep -q 'SNOOZE_REQUEST_CODE_XOR' "$SCHEDULER_FILE" || fail "Cancelling an alarm
 [[ -f "$SNOOZE_POLICY_TEST" ]] || fail "Snooze-limit regression tests are missing."
 grep -q 'MAX_LABEL_LENGTH = 80' "$BACKUP_FILE" || fail "Imported alarm labels must have a strict length bound."
 grep -q 'MAX_RINGTONE_URI_LENGTH = 2_048' "$BACKUP_FILE" || fail "Imported ringtone URIs must have a strict length bound."
+grep -q 'secondRingtoneUri' "$BACKUP_FILE" || fail "Second ringtone backup compatibility is missing."
+grep -q 'MIGRATION_6_7' app/src/main/java/com/enralocrain/data/AlarmDatabase.kt || fail "Second ringtone database migration is missing."
 grep -q 'MAX_REPEAT_DAYS_LENGTH = 128' "$BACKUP_FILE" || fail "Imported repeat-day data must have a strict length bound."
 grep -q 'SnoozePolicy.isLimitReached' "$SNOOZE_FILE" || fail "Snooze receiver must enforce the shared snooze limit."
 
