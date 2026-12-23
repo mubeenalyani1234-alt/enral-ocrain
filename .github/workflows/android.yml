@@ -29,6 +29,9 @@ jobs:
         with:
           gradle-version: "8.9"
 
+      - name: Verify release safety
+        run: bash scripts/verify_release_safety.sh
+
       - name: Run Android lint
         run: gradle lintDebug
 
