@@ -29,15 +29,10 @@ class SnoozeReceiver : BroadcastReceiver() {
                 val usedSnoozes = preferences.getInt(snoozeCountKey, 0)
                 val maximumSnoozes = preferences.getInt(KEY_MAX_SNOOZES, DEFAULT_MAX_SNOOZES)
                     .coerceIn(MIN_MAX_SNOOZES, MAX_MAX_SNOOZES)
-                if (usedSnoozes >= maximumSnoozes) {
-                    Log.i(TAG, "Snooze limit reached for alarm $alarmId")
-                    appContext.sendBroadcast(Intent(AlarmRingingActivity.ACTION_FINISH).setPackage(appContext.packageName))
+                if (SnoozePolicy.isLimitReached(usedSnoozes, maximumSnoozes)) {
+                    Log.i(TAG, "Snooze limit reached for alarm $alarmId; leaving the alarm ringing until dismissal")
                     return@launch
                 }
-                preferences.edit().putInt(snoozeCountKey, usedSnoozes + 1).apply()
-                runCatching { AlarmHistoryLogger.record(appContext, alarmId, "SNOOZE") }
-                    .onFailure { Log.w(TAG, "Could not record snooze history", it) }
-
                 val alarmManager = appContext.getSystemService(Context.ALARM_SERVICE) as AlarmManager
                 val snoozeIntent = Intent(appContext, AlarmReceiver::class.java)
                     .putExtra(AlarmReceiver.EXTRA_ALARM_ID, alarmId)
@@ -55,7 +50,30 @@ class SnoozeReceiver : BroadcastReceiver() {
                     Intent(appContext, com.enralocrain.MainActivity::class.java),
                     PendingIntent.FLAG_UPDATE_CURRENT or immutableFlag()
                 )
-                alarmManager.setAlarmClock(AlarmManager.AlarmClockInfo(triggerAt, showApp), operation)
+
+                val exactAllowed = Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
+                    alarmManager.canScheduleExactAlarms()
+                try {
+                    if (exactAllowed) {
+                        alarmManager.setAlarmClock(AlarmManager.AlarmClockInfo(triggerAt, showApp), operation)
+                    } else {
+                        alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, operation)
+                        Log.w(TAG, "Snooze for alarm $alarmId scheduled inexactly; Android may delay delivery")
+                    }
+                } catch (error: SecurityException) {
+                    Log.e(TAG, "Exact snooze scheduling failed for alarm $alarmId; trying inexact fallback", error)
+                    try {
+                        alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, operation)
+                    } catch (fallbackError: SecurityException) {
+                        Log.e(TAG, "Could not schedule snooze fallback for alarm $alarmId", fallbackError)
+                        return@launch
+                    }
+                }
+
+                // Count and log only after Android accepts an exact or inexact schedule.
+                preferences.edit().putInt(snoozeCountKey, usedSnoozes + 1).apply()
+                runCatching { AlarmHistoryLogger.record(appContext, alarmId, "SNOOZE") }
+                    .onFailure { Log.w(TAG, "Could not record snooze history", it) }
                 val manager = appContext.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
                 manager.cancel(alarmId.toInt())
                 appContext.sendBroadcast(Intent(AlarmRingingActivity.ACTION_FINISH).setPackage(appContext.packageName))

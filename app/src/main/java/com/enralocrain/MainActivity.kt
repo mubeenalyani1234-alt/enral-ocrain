@@ -23,25 +23,32 @@ import com.google.android.gms.auth.api.identity.Identity
 import com.google.android.gms.common.api.Scope
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -65,15 +72,25 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.runtime.DisposableEffect
 import com.enralocrain.ai.AiAssistantActivity
+import com.enralocrain.ai.OpenRouterClient
 import com.enralocrain.alarm.AlarmScheduler
+import com.enralocrain.alarm.BuiltInRingtoneCatalog
+import com.enralocrain.alarm.BuiltInTonePlayer
 import com.enralocrain.alarm.RecurrenceCalculator
 import com.enralocrain.alarm.SnoozeReceiver
 import com.enralocrain.data.AlarmDatabase
 import com.enralocrain.data.AlarmEntity
 import com.enralocrain.data.AlarmBackup
 import com.enralocrain.data.GoogleDriveBackup
+import com.enralocrain.data.DropboxBackup
+import com.enralocrain.data.DropboxOAuth
+import com.enralocrain.security.CredentialVault
 import com.enralocrain.widget.UpcomingAlarmWidgetProvider
+import com.enralocrain.ui.theme.EnralTheme
+import com.enralocrain.ui.theme.NextAlarmCountdown
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -82,20 +99,38 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private val Ink = Color(0xFF17243B)
-private val Muted = Color(0xFF718096)
-private val Accent = Color(0xFF5267E8)
-private val Page = Color(0xFFF5F7FC)
-private val CardBorder = Color(0xFFE8ECF5)
-private val PaleBlue = Color(0xFFE9EDFF)
+private val Ink: Color @Composable get() = MaterialTheme.colorScheme.onSurface
+private val Muted: Color @Composable get() = MaterialTheme.colorScheme.onSurfaceVariant
+private val Accent: Color @Composable get() = MaterialTheme.colorScheme.primary
+private val Page: Color @Composable get() = MaterialTheme.colorScheme.background
+private val CardBorder: Color @Composable get() = MaterialTheme.colorScheme.outlineVariant
+private val PaleBlue: Color @Composable get() = MaterialTheme.colorScheme.primaryContainer
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
-            MaterialTheme {
-                Surface(modifier = Modifier.fillMaxSize(), color = Page) {
-                    AlarmHome()
+            val preferences = remember { getSharedPreferences("enral_settings", MODE_PRIVATE) }
+            var darkTheme by remember {
+                mutableStateOf(preferences.getBoolean("dark_theme", false))
+            }
+            var accentName by remember {
+                mutableStateOf(preferences.getString("accent_name", "Blue") ?: "Blue")
+            }
+            EnralTheme(darkTheme = darkTheme, accentName = accentName) {
+                Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                    AlarmHome(
+                        darkTheme = darkTheme,
+                        onDarkThemeChange = { enabled ->
+                            darkTheme = enabled
+                            preferences.edit().putBoolean("dark_theme", enabled).apply()
+                        },
+                        accentName = accentName,
+                        onAccentChange = { selected ->
+                            accentName = selected
+                            preferences.edit().putString("accent_name", selected).apply()
+                        }
+                    )
                 }
             }
         }
@@ -103,21 +138,30 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun AlarmHome() {
+private fun AlarmHome(
+    darkTheme: Boolean,
+    onDarkThemeChange: (Boolean) -> Unit,
+    accentName: String,
+    onAccentChange: (String) -> Unit
+) {
     val context = LocalContext.current
     val database = remember { AlarmDatabase.getInstance(context) }
     val dao = remember { database.alarmDao() }
     val historyDao = remember { database.alarmHistoryDao() }
     val alarmHistory by historyDao.observeRecent().collectAsState(initial = emptyList())
+    var historySearch by remember { mutableStateOf("") }
+    var historyEventFilter by remember { mutableStateOf("All") }
+    var confirmClearHistory by remember { mutableStateOf(false) }
     val ringCount by historyDao.observeCount("RING").collectAsState(initial = 0)
     val snoozeCount by historyDao.observeCount("SNOOZE").collectAsState(initial = 0)
     val dismissCount by historyDao.observeCount("DISMISS").collectAsState(initial = 0)
     val scheduler = remember { AlarmScheduler(context) }
     val scope = rememberCoroutineScope()
     var pendingRingtoneUri by remember { mutableStateOf<String?>(null) }
+    var healthRefreshKey by remember { mutableStateOf(0) }
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
-        onResult = { }
+        onResult = { healthRefreshKey++ }
     )
     val ringtonePickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult()
@@ -132,7 +176,6 @@ private fun AlarmHome() {
     var showCreateDialog by remember { mutableStateOf(false) }
     var showSettingsDialog by remember { mutableStateOf(false) }
     var showHealthDialog by remember { mutableStateOf(false) }
-    var healthRefreshKey by remember { mutableStateOf(0) }
     val notificationPermissionGranted = remember(healthRefreshKey) {
         Build.VERSION.SDK_INT < 33 || context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
     }
@@ -148,10 +191,15 @@ private fun AlarmHome() {
     var showConflictDialog by remember { mutableStateOf(false) }
     var editingAlarm by remember { mutableStateOf<AlarmEntity?>(null) }
     var defaultVibration by remember { mutableStateOf(context.getSharedPreferences("enral_settings", 0).getBoolean("default_vibration", true)) }
-    var alarmStartVolume by remember { mutableStateOf(context.getSharedPreferences("enral_settings", 0).getInt("alarm_start_volume_percent", 15).coerceIn(5, 50).toFloat()) }
+    var alarmStartVolume by remember { mutableStateOf(context.getSharedPreferences("enral_settings", 0).getInt("alarm_start_volume_percent", 100).coerceIn(5, 100).toFloat()) }
     var alarmRampDuration by remember { mutableStateOf(context.getSharedPreferences("enral_settings", 0).getInt("alarm_volume_ramp_seconds", 12).coerceIn(5, 60).toFloat()) }
     var defaultSnoozeMinutes by remember { mutableStateOf(context.getSharedPreferences("enral_settings", 0).getInt(SnoozeReceiver.KEY_DEFAULT_SNOOZE_MINUTES, SnoozeReceiver.DEFAULT_SNOOZE_MINUTES).coerceIn(5, 30).toFloat()) }
     var maximumSnoozes by remember { mutableStateOf(context.getSharedPreferences("enral_settings", 0).getInt(SnoozeReceiver.KEY_MAX_SNOOZES, SnoozeReceiver.DEFAULT_MAX_SNOOZES).coerceIn(1, 10).toFloat()) }
+    var selectedTab by remember { mutableStateOf("Home") }
+    var pendingBulkEnabled by remember { mutableStateOf<Boolean?>(null) }
+    var selectedAlarmIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
+    var pendingSelectedEnabled by remember { mutableStateOf<Boolean?>(null) }
+    var showSelectedDeleteConfirm by remember { mutableStateOf(false) }
     var selectedFilter by remember { mutableStateOf("All") }
     var selectedCategory by remember { mutableStateOf("All") }
     var alarmSearch by remember { mutableStateOf("") }
@@ -161,6 +209,12 @@ private fun AlarmHome() {
     var driveMessage by remember { mutableStateOf("Google Drive is ready when you connect it.") }
     var driveBusy by remember { mutableStateOf(false) }
     var pendingDriveAction by remember { mutableStateOf("UPLOAD") }
+    var openRouterKey by remember { mutableStateOf(CredentialVault.get("openrouter_api_key").orEmpty()) }
+    var dropboxAppKey by remember { mutableStateOf(CredentialVault.get(DropboxOAuth.KEY_APP).orEmpty()) }
+    var dropboxMessage by remember { mutableStateOf(if (CredentialVault.get(DropboxOAuth.KEY_ACCESS).isNullOrBlank()) "Dropbox is not connected." else "Dropbox account connected.") }
+    var dropboxBusy by remember { mutableStateOf(false) }
+    var openRouterTestBusy by remember { mutableStateOf(false) }
+    var openRouterStatus by remember { mutableStateOf("OpenRouter is not tested on this device yet.") }
 
     val exportBackupLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         if (uri != null) scope.launch {
@@ -182,8 +236,21 @@ private fun AlarmHome() {
         if (uri != null) scope.launch {
             val result = runCatching {
                 val json = withContext(Dispatchers.IO) {
-                    context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                    val input = context.contentResolver.openInputStream(uri)
                         ?: error("Could not read the selected file.")
+                    input.use { source ->
+                        val output = java.io.ByteArrayOutputStream()
+                        val buffer = ByteArray(8192)
+                        var total = 0
+                        while (true) {
+                            val count = source.read(buffer)
+                            if (count < 0) break
+                            total += count
+                            require(total <= 5 * 1024 * 1024) { "Backup file exceeds the 5 MB safety limit." }
+                            output.write(buffer, 0, count)
+                        }
+                        output.toString(Charsets.UTF_8.name())
+                    }
                 }
                 AlarmBackup.fromJson(json)
             }
@@ -376,6 +443,37 @@ private fun AlarmHome() {
         }
     }
 
+    fun setSelectedAlarmsEnabled(enabled: Boolean) {
+        val targets = alarms.filter { it.id in selectedAlarmIds }
+        scope.launch {
+            withContext(Dispatchers.IO) {
+                targets.forEach { alarm ->
+                    dao.setEnabled(alarm.id, enabled)
+                    if (enabled) scheduler.schedule(alarm.copy(enabled = true)) else scheduler.cancel(alarm.id)
+                }
+            }
+            selectedAlarmIds = emptySet()
+            UpcomingAlarmWidgetProvider.refresh(context)
+            Toast.makeText(context, if (enabled) "Selected alarms enabled" else "Selected alarms paused", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    fun deleteSelectedAlarms() {
+        val targets = alarms.filter { it.id in selectedAlarmIds }
+        scope.launch {
+            withContext(Dispatchers.IO) {
+                targets.forEach { alarm ->
+                    scheduler.cancel(alarm.id)
+                    dao.delete(alarm.id)
+                }
+            }
+            selectedAlarmIds = emptySet()
+            showSelectedDeleteConfirm = false
+            UpcomingAlarmWidgetProvider.refresh(context)
+            Toast.makeText(context, "${targets.size} alarm(s) deleted", Toast.LENGTH_SHORT).show()
+        }
+    }
+
     fun skipNextOccurrence(alarm: AlarmEntity) {
         if (!alarm.enabled || alarm.repeatType == "NONE") return
         scope.launch {
@@ -451,13 +549,15 @@ private fun AlarmHome() {
         }
     }
 
+    Box(modifier = Modifier.fillMaxSize()) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = androidx.compose.foundation.layout.PaddingValues(
-            start = 18.dp, top = 22.dp, end = 18.dp, bottom = 28.dp
+            start = 18.dp, top = 22.dp, end = 18.dp, bottom = 104.dp
         ),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
+        if (selectedTab == "Home") {
         item {
             Column(verticalArrangement = Arrangement.spacedBy(9.dp), modifier = Modifier.fillMaxWidth()) {
                 Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -512,6 +612,10 @@ private fun AlarmHome() {
                             color = Color(0xFFD0D7E8), fontSize = 14.sp
                         )
                         Text(nextAlarm.label.ifBlank { "Alarm" }, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                        NextAlarmCountdown(
+                            triggerAtMillis = nextAlarm.triggerAtMillis,
+                            modifier = Modifier.padding(top = 3.dp)
+                        )
                     }
                     Spacer(Modifier.height(2.dp))
                     Button(
@@ -530,6 +634,24 @@ private fun AlarmHome() {
                 DashboardStatCard("TOTAL", alarms.size.toString(), "Saved alarms", Modifier.weight(1f), Color(0xFFEAF0FF))
                 DashboardStatCard("ACTIVE", alarms.count { it.enabled }.toString(), "Running", Modifier.weight(1f), Color(0xFFE8F7F0))
                 DashboardStatCard("PAUSED", alarms.count { !it.enabled }.toString(), "On hold", Modifier.weight(1f), Color(0xFFFFF3E7))
+            }
+        }
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text("ALARM ACTIVITY", color = Ink, fontSize = 15.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.5.sp)
+                        Text("All-time activity recorded on this device", color = Muted, fontSize = 10.sp)
+                    }
+                    TextButton(onClick = { showHistoryDialog = true }) {
+                        Text("View history", color = Accent, fontSize = 11.sp)
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(9.dp), modifier = Modifier.fillMaxWidth()) {
+                    DashboardStatCard("RINGS", ringCount.toString(), "Alarm alerts", Modifier.weight(1f), Color(0xFFEAF0FF))
+                    DashboardStatCard("SNOOZES", snoozeCount.toString(), "Times snoozed", Modifier.weight(1f), Color(0xFFFFF3E7))
+                    DashboardStatCard("DISMISSED", dismissCount.toString(), "Dismiss actions", Modifier.weight(1f), Color(0xFFE8F7F0))
+                }
             }
         }
         if (alarmConflicts.isNotEmpty()) {
@@ -572,17 +694,33 @@ private fun AlarmHome() {
                 }
             }
         }
+        }
         item {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text("Your schedule", color = Ink, fontSize = 21.sp, fontWeight = FontWeight.ExtraBold)
                     Text("${alarms.size} alarms  •  ${alarms.count { it.enabled }} active  •  ${alarms.count { !it.enabled }} paused", color = Muted, fontSize = 12.sp)
                 }
-                TextButton(onClick = { selectedFilter = "All" }) { Text("Reset filter", color = Accent) }
+                TextButton(onClick = { selectedFilter = "All"; selectedCategory = "All"; alarmSearch = ""; alarmSort = "Soonest" }) { Text("Reset all", color = Accent) }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                OutlinedButton(onClick = { setAllAlarmsEnabled(true) }, modifier = Modifier.weight(1f)) { Text("Enable all", fontSize = 11.sp) }
-                OutlinedButton(onClick = { setAllAlarmsEnabled(false) }, modifier = Modifier.weight(1f)) { Text("Pause all", fontSize = 11.sp) }
+                OutlinedButton(onClick = { pendingBulkEnabled = true }, modifier = Modifier.weight(1f)) { Text("Enable all", fontSize = 11.sp) }
+                OutlinedButton(onClick = { pendingBulkEnabled = false }, modifier = Modifier.weight(1f)) { Text("Pause all", fontSize = 11.sp) }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                Text(if (selectedAlarmIds.isEmpty()) "Select alarms for bulk actions" else "${selectedAlarmIds.size} selected", color = if (selectedAlarmIds.isEmpty()) Muted else Accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                TextButton(onClick = {
+                    selectedAlarmIds = if (selectedAlarmIds.size == sortedAlarms.size) emptySet() else sortedAlarms.map { it.id }.toSet()
+                }, enabled = sortedAlarms.isNotEmpty()) {
+                    Text(if (sortedAlarms.isNotEmpty() && selectedAlarmIds.size == sortedAlarms.size) "Clear" else "Select all", color = Accent)
+                }
+            }
+            if (selectedAlarmIds.isNotEmpty()) {
+                Row(horizontalArrangement = Arrangement.spacedBy(7.dp), modifier = Modifier.fillMaxWidth()) {
+                    OutlinedButton(onClick = { pendingSelectedEnabled = true }, modifier = Modifier.weight(1f)) { Text("Enable selected", fontSize = 10.sp) }
+                    OutlinedButton(onClick = { pendingSelectedEnabled = false }, modifier = Modifier.weight(1f)) { Text("Pause selected", fontSize = 10.sp) }
+                    OutlinedButton(onClick = { showSelectedDeleteConfirm = true }, modifier = Modifier.weight(1f)) { Text("Delete", color = Color(0xFFCF5260), fontSize = 10.sp) }
+                }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf("All", "Active", "Paused").forEach { filter ->
@@ -602,9 +740,13 @@ private fun AlarmHome() {
                 placeholder = { Text("Name, category or repeat type") },
                 shape = RoundedCornerShape(14.dp)
             )
-            Text("SORT BY", color = Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf("Soonest", "Latest", "Name A–Z", "Category", "Oldest").forEach { option ->
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                Text("SORT BY", color = Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.weight(1f))
+                Text("${sortedAlarms.size} shown", color = Muted, fontSize = 10.sp)
+            }
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                items(listOf("Soonest", "Latest", "Name A–Z", "Category", "Oldest"), key = { it }) { option ->
                     FilterChip(selected = alarmSort == option, onClick = { alarmSort = option }, label = { Text(option, fontSize = 11.sp) })
                 }
             }
@@ -623,7 +765,7 @@ private fun AlarmHome() {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(20.dp),
-                    colors = CardDefaults.cardColors(containerColor = Color.White)
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
                 ) {
                     Column(
                         modifier = Modifier.fillMaxWidth().padding(24.dp),
@@ -640,6 +782,8 @@ private fun AlarmHome() {
             items(sortedAlarms, key = { it.id }) { alarm ->
                 AlarmCard(
                     alarm = alarm,
+                    isSelected = alarm.id in selectedAlarmIds,
+                    onSelect = { checked -> selectedAlarmIds = if (checked) selectedAlarmIds + alarm.id else selectedAlarmIds - alarm.id },
                     onToggle = { enabled ->
                         scope.launch {
                             withContext(Dispatchers.IO) { dao.setEnabled(alarm.id, enabled) }
@@ -675,12 +819,75 @@ private fun AlarmHome() {
             )
         }
     }
+    NavigationBar(
+        modifier = Modifier.align(Alignment.BottomCenter),
+        containerColor = MaterialTheme.colorScheme.surface,
+        tonalElevation = 8.dp
+    ) {
+        NavigationBarItem(selected = selectedTab == "Home", onClick = { selectedTab = "Home" }, icon = { Text("⌂", fontSize = 20.sp) }, label = { Text("Home") })
+        NavigationBarItem(selected = selectedTab == "Alarms", onClick = { selectedTab = "Alarms" }, icon = { Text("◷", fontSize = 20.sp) }, label = { Text("Alarms") })
+        NavigationBarItem(selected = selectedTab == "History", onClick = { selectedTab = "History"; showHistoryDialog = true }, icon = { Text("↺", fontSize = 20.sp) }, label = { Text("History") })
+        NavigationBarItem(selected = selectedTab == "Settings", onClick = { selectedTab = "Settings"; showSettingsDialog = true }, icon = { Text("⚙", fontSize = 20.sp) }, label = { Text("Settings") })
+    }
+    }
+
+    if (pendingSelectedEnabled != null) {
+        val enablingSelected = pendingSelectedEnabled == true
+        AlertDialog(
+            onDismissRequest = { pendingSelectedEnabled = null },
+            title = { Text(if (enablingSelected) "Enable selected alarms?" else "Pause selected alarms?", color = Ink, fontWeight = FontWeight.Bold) },
+            text = { Text("This will affect ${selectedAlarmIds.size} selected alarm(s).", color = Muted) },
+            confirmButton = {
+                Button(onClick = { setSelectedAlarmsEnabled(enablingSelected); pendingSelectedEnabled = null }, colors = ButtonDefaults.buttonColors(containerColor = Accent)) {
+                    Text(if (enablingSelected) "Enable selected" else "Pause selected")
+                }
+            },
+            dismissButton = { TextButton(onClick = { pendingSelectedEnabled = null }) { Text("Cancel", color = Muted) } }
+        )
+    }
+
+    if (showSelectedDeleteConfirm) {
+        AlertDialog(
+            onDismissRequest = { showSelectedDeleteConfirm = false },
+            title = { Text("Delete selected alarms?", color = Ink, fontWeight = FontWeight.Bold) },
+            text = { Text("Permanently delete ${selectedAlarmIds.size} selected alarm(s)? Their scheduled alerts will also be cancelled.", color = Muted) },
+            confirmButton = { Button(onClick = { deleteSelectedAlarms() }, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFCF5260))) { Text("Delete alarms") } },
+            dismissButton = { TextButton(onClick = { showSelectedDeleteConfirm = false }) { Text("Cancel", color = Muted) } }
+        )
+    }
+
+    if (pendingBulkEnabled != null) {
+        val enabling = pendingBulkEnabled == true
+        AlertDialog(
+            onDismissRequest = { pendingBulkEnabled = null },
+            title = { Text(if (enabling) "Enable all alarms?" else "Pause all alarms?", color = Ink, fontWeight = FontWeight.Bold) },
+            text = {
+                Text(
+                    if (enabling) "This will turn on all ${alarms.size} saved alarms, including alarms that are currently paused."
+                    else "This will pause all ${alarms.size} saved alarms. You can enable them again at any time.",
+                    color = Muted
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        setAllAlarmsEnabled(enabling)
+                        pendingBulkEnabled = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = Accent)
+                ) { Text(if (enabling) "Enable all" else "Pause all") }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingBulkEnabled = null }) { Text("Cancel", color = Muted) }
+            }
+        )
+    }
 
     if (showCreateDialog) {
         CreateAlarmDialog(
             initialAlarm = editingAlarm,
             defaultVibration = defaultVibration,
-            ringtoneUri = pendingRingtoneUri,
+            ringtoneUri = pendingRingtoneUri ?: editingAlarm?.ringtoneUri,
             onDismiss = { showCreateDialog = false; editingAlarm = null },
             onSave = { label, triggerAt, repeatType, repeatDays, repeatInterval, ringtoneUri, vibrationEnabled, category ->
                 val oldId = editingAlarm?.id ?: 0L
@@ -728,16 +935,40 @@ private fun AlarmHome() {
 
     if (showHistoryDialog) {
         AlertDialog(
-            onDismissRequest = { showHistoryDialog = false },
+            modifier = Modifier.fillMaxSize(),
+            properties = DialogProperties(usePlatformDefaultWidth = false),
+            shape = RoundedCornerShape(0.dp),
+            onDismissRequest = { showHistoryDialog = false; selectedTab = "Home" },
             title = { Text("Alarm History", color = Ink, fontWeight = FontWeight.Bold) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("Rang: $ringCount   •   Snoozed: $snoozeCount   •   Dismissed: $dismissCount", color = Muted, fontSize = 12.sp)
-                    if (alarmHistory.isEmpty()) {
-                        Text("Abhi tak koi alarm activity record nahi hui.", color = Muted, fontSize = 13.sp)
+                    OutlinedTextField(
+                        value = historySearch,
+                        onValueChange = { historySearch = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        label = { Text("Search alarm history") },
+                        placeholder = { Text("Search by alarm name or event") }
+                    )
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(listOf("All", "RING", "SNOOZE", "DISMISS")) { event ->
+                            FilterChip(
+                                selected = historyEventFilter == event,
+                                onClick = { historyEventFilter = event },
+                                label = { Text(if (event == "All") "All events" else event.lowercase().replaceFirstChar { it.uppercase() }) }
+                            )
+                        }
+                    }
+                    val visibleHistory = alarmHistory.filter { entry ->
+                        (historyEventFilter == "All" || entry.eventType.equals(historyEventFilter, ignoreCase = true)) &&
+                            (historySearch.isBlank() || entry.label.contains(historySearch.trim(), ignoreCase = true) || entry.eventType.contains(historySearch.trim(), ignoreCase = true))
+                    }
+                    if (visibleHistory.isEmpty()) {
+                        Text(if (alarmHistory.isEmpty()) "Abhi tak koi alarm activity record nahi hui." else "No history entries match these filters.", color = Muted, fontSize = 13.sp)
                     } else {
-                        LazyColumn(modifier = Modifier.fillMaxWidth().height(340.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            items(alarmHistory, key = { it.id }) { entry ->
+                        LazyColumn(modifier = Modifier.fillMaxWidth().weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(visibleHistory, key = { it.id }) { entry ->
                                 Column(modifier = Modifier.fillMaxWidth().background(Page, RoundedCornerShape(12.dp)).padding(10.dp)) {
                                     Text(entry.label, color = Ink, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                                     Text(
@@ -751,21 +982,45 @@ private fun AlarmHome() {
                     }
                 }
             },
-            confirmButton = { TextButton(onClick = { showHistoryDialog = false }) { Text("Done") } },
+            confirmButton = { TextButton(onClick = { showHistoryDialog = false; selectedTab = "Home" }) { Text("Done") } },
             dismissButton = {
-                if (alarmHistory.isNotEmpty()) TextButton(onClick = {
-                    scope.launch { withContext(Dispatchers.IO) { historyDao.clearAll() } }
-                }) { Text("Clear history") }
+                if (alarmHistory.isNotEmpty()) TextButton(onClick = { confirmClearHistory = true }) { Text("Clear history") }
             }
         )
     }
 
     if (showSettingsDialog) {
         AlertDialog(
-            onDismissRequest = { showSettingsDialog = false },
+            modifier = Modifier.fillMaxSize(),
+            properties = DialogProperties(usePlatformDefaultWidth = false),
+            shape = RoundedCornerShape(0.dp),
+            onDismissRequest = { showSettingsDialog = false; selectedTab = "Home" },
             title = { Text("Settings", color = Ink, fontWeight = FontWeight.Bold) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 520.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text("APPEARANCE", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Dark theme", color = Ink, fontWeight = FontWeight.SemiBold)
+                            Text("Use a darker navy interface throughout the app.", color = Muted, fontSize = 12.sp)
+                        }
+                        Switch(checked = darkTheme, onCheckedChange = onDarkThemeChange)
+                    }
+                    Text("ACCENT COLOR", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Text("Choose the highlight color used across buttons, chips and alarm cards.", color = Muted, fontSize = 12.sp)
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(listOf("Blue", "Violet", "Teal", "Rose", "Amber")) { option ->
+                            FilterChip(
+                                selected = accentName == option,
+                                onClick = { onAccentChange(option) },
+                                label = { Text(option) }
+                            )
+                        }
+                    }
+                    androidx.compose.material3.HorizontalDivider()
                     Text("DEFAULTS FOR NEW ALARMS", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(modifier = Modifier.weight(1f)) {
@@ -786,7 +1041,7 @@ private fun AlarmHome() {
                     Slider(value = alarmStartVolume, onValueChange = {
                         alarmStartVolume = it
                         context.getSharedPreferences("enral_settings", 0).edit().putInt("alarm_start_volume_percent", it.toInt()).apply()
-                    }, valueRange = 5f..50f, steps = 8)
+                    }, valueRange = 5f..100f, steps = 18)
                     Text("Reach full volume in ${alarmRampDuration.toInt()} seconds", color = Ink, fontSize = 13.sp)
                     Slider(value = alarmRampDuration, onValueChange = {
                         alarmRampDuration = it
@@ -819,6 +1074,130 @@ private fun AlarmHome() {
                     Text(backupMessage, color = Muted, fontSize = 11.sp)
                     Text("Restore replaces the alarms currently saved on this phone.", color = Color(0xFFB36A20), fontSize = 11.sp)
                     androidx.compose.material3.HorizontalDivider()
+                    Text("OPENROUTER AI • FREE MODELS ONLY", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    OutlinedTextField(
+                        value = openRouterKey,
+                        onValueChange = { openRouterKey = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("OpenRouter API key") },
+                        placeholder = { Text("sk-or-v1-…") },
+                        visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                        singleLine = true
+                    )
+                    Button(onClick = {
+                        if (openRouterKey.isBlank()) {
+                            CredentialVault.remove("openrouter_api_key")
+                            Toast.makeText(context, "OpenRouter key cleared.", Toast.LENGTH_SHORT).show()
+                        } else {
+                            CredentialVault.put("openrouter_api_key", openRouterKey.trim())
+                            Toast.makeText(context, "OpenRouter key saved securely on this device.", Toast.LENGTH_SHORT).show()
+                        }
+                    }, modifier = Modifier.fillMaxWidth()) { Text("Save OpenRouter key") }
+                    OutlinedButton(
+                        onClick = {
+                            if (openRouterKey.isBlank() && CredentialVault.get("openrouter_api_key").isNullOrBlank()) {
+                                openRouterStatus = "Add and save an OpenRouter key first."
+                            } else {
+                                if (openRouterKey.isNotBlank()) CredentialVault.put("openrouter_api_key", openRouterKey.trim())
+                                openRouterTestBusy = true
+                                scope.launch {
+                                    val result = runCatching {
+                                        withContext(Dispatchers.IO) {
+                                            OpenRouterClient.ask("Reply with exactly: ENRAL OCRAIN connection successful.")
+                                        }
+                                    }
+                                    openRouterStatus = result.fold(
+                                        onSuccess = { "Connected. Free AI model replied: " + it.take(120) },
+                                        onFailure = { "Connection failed: ${it.localizedMessage ?: "unknown error"}" }
+                                    )
+                                    openRouterTestBusy = false
+                                }
+                            }
+                        },
+                        enabled = !openRouterTestBusy,
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text(if (openRouterTestBusy) "Testing connection..." else "Test OpenRouter connection") }
+                    OutlinedButton(
+                        onClick = {
+                            CredentialVault.remove("openrouter_api_key")
+                            openRouterKey = ""
+                            openRouterStatus = "OpenRouter key removed from this device."
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Remove OpenRouter key") }
+                    Text(openRouterStatus, color = Muted, fontSize = 11.sp)
+                    Text("Only models marked :free are selected. Your key is encrypted with Android Keystore on this phone.", color = Muted, fontSize = 10.sp)
+                    androidx.compose.material3.HorizontalDivider()
+                    Text("DROPBOX CLOUD BACKUP", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    OutlinedTextField(
+                        value = dropboxAppKey,
+                        onValueChange = { dropboxAppKey = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("Dropbox app key") },
+                        singleLine = true
+                    )
+                    Button(onClick = {
+                        if (dropboxAppKey.isBlank()) {
+                            Toast.makeText(context, "Enter your Dropbox app key first.", Toast.LENGTH_LONG).show()
+                        } else {
+                            CredentialVault.put(DropboxOAuth.KEY_APP, dropboxAppKey.trim())
+                            runCatching { DropboxOAuth.start(context, dropboxAppKey.trim()) }
+                                .onFailure { dropboxMessage = it.localizedMessage ?: "Could not start Dropbox authorization." }
+                        }
+                    }, modifier = Modifier.fillMaxWidth()) { Text("Connect Dropbox account") }
+                    Button(onClick = {
+                        if (CredentialVault.get(DropboxOAuth.KEY_REFRESH).isNullOrBlank() && CredentialVault.get(DropboxOAuth.KEY_ACCESS).isNullOrBlank()) {
+                            dropboxMessage = "Connect Dropbox first."
+                        } else {
+                            dropboxBusy = true
+                            scope.launch {
+                                val result = runCatching {
+                                    withContext(Dispatchers.IO) {
+                                        val token = DropboxOAuth.getAccessToken()
+                                        val snapshot = dao.getAll()
+                                        DropboxBackup.upload(token, AlarmBackup.toJson(snapshot))
+                                        "Dropbox backup uploaded • ${snapshot.size} alarm(s)."
+                                    }
+                                }
+                                dropboxMessage = result.getOrElse { "Dropbox backup failed: ${it.localizedMessage ?: "unknown error"}" }
+                                dropboxBusy = false
+                            }
+                        }
+                    }, enabled = !dropboxBusy, modifier = Modifier.fillMaxWidth()) {
+                        Text(if (dropboxBusy) "Please wait..." else "Back up to Dropbox")
+                    }
+                    OutlinedButton(onClick = {
+                        if (CredentialVault.get(DropboxOAuth.KEY_REFRESH).isNullOrBlank() && CredentialVault.get(DropboxOAuth.KEY_ACCESS).isNullOrBlank()) {
+                            dropboxMessage = "Connect Dropbox first."
+                        } else {
+                            dropboxBusy = true
+                            scope.launch {
+                                val result = runCatching {
+                                    withContext(Dispatchers.IO) {
+                                        val token = DropboxOAuth.getAccessToken()
+                                        AlarmBackup.fromJson(DropboxBackup.download(token))
+                                    }
+                                }
+                                result.onSuccess { restored ->
+                                    pendingRestore = restored
+                                    dropboxMessage = "Backup found: ${restored.size} alarm(s). Confirm restore to replace current alarms."
+                                }.onFailure { dropboxMessage = "Dropbox restore failed: ${it.localizedMessage ?: "unknown error"}" }
+                                dropboxBusy = false
+                            }
+                        }
+                    }, enabled = !dropboxBusy, modifier = Modifier.fillMaxWidth()) { Text("Restore from Dropbox") }
+                    OutlinedButton(
+                        onClick = {
+                            DropboxOAuth.disconnect()
+                            dropboxAppKey = ""
+                            dropboxMessage = "Dropbox disconnected and saved credentials cleared from this device."
+                        },
+                        enabled = !dropboxBusy,
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Disconnect Dropbox") }
+                    Text(dropboxMessage, color = Muted, fontSize = 11.sp)
+                    Text("Create a Dropbox app with files.content.read and files.content.write permissions. Register redirect URI: ${DropboxOAuth.REDIRECT_URI}", color = Muted, fontSize = 10.sp)
+                    androidx.compose.material3.HorizontalDivider()
                     Text("GOOGLE DRIVE CLOUD BACKUP", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                     Button(onClick = { requestDriveAccess("UPLOAD") }, enabled = !driveBusy, modifier = Modifier.fillMaxWidth()) {
                         Text(if (driveBusy) "Please wait..." else "Back up to Google Drive")
@@ -831,7 +1210,22 @@ private fun AlarmHome() {
                     Text("ENRAL OCRAIN • Android 8 and above", color = Muted, fontSize = 11.sp)
                 }
             },
-            confirmButton = { TextButton(onClick = { showSettingsDialog = false }) { Text("Done") } }
+            confirmButton = { TextButton(onClick = { showSettingsDialog = false; selectedTab = "Home" }) { Text("Done") } }
+        )
+    }
+
+    if (confirmClearHistory) {
+        AlertDialog(
+            onDismissRequest = { confirmClearHistory = false },
+            title = { Text("Clear alarm history?") },
+            text = { Text("This permanently removes recorded ring, snooze and dismiss events. Your alarms will not be changed.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmClearHistory = false
+                    scope.launch { withContext(Dispatchers.IO) { historyDao.clearAll() } }
+                }) { Text("Clear history") }
+            },
+            dismissButton = { TextButton(onClick = { confirmClearHistory = false }) { Text("Cancel") } }
         )
     }
 
@@ -929,11 +1323,11 @@ private fun AlarmHome() {
 
 @Composable
 private fun DashboardStatCard(title: String, value: String, subtitle: String, modifier: Modifier = Modifier, tint: Color) {
-    Card(modifier = modifier, shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = Color.White),
+    Card(modifier = modifier, shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         border = androidx.compose.foundation.BorderStroke(1.dp, CardBorder), elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)) {
         Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 11.dp, vertical = 13.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Surface(color = tint, shape = RoundedCornerShape(7.dp)) {
-                Text(title, color = Ink, fontSize = 8.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp))
+            Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = RoundedCornerShape(7.dp)) {
+                Text(title, color = MaterialTheme.colorScheme.onPrimaryContainer, fontSize = 8.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp))
             }
             Text(value, color = Ink, fontSize = 23.sp, fontWeight = FontWeight.ExtraBold)
             Text(subtitle, color = Muted, fontSize = 9.sp, maxLines = 1)
@@ -943,16 +1337,44 @@ private fun DashboardStatCard(title: String, value: String, subtitle: String, mo
 
 @Composable
 private fun QuickSetButton(label: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    OutlinedButton(onClick = onClick, modifier = modifier.height(48.dp), shape = RoundedCornerShape(15.dp),
-        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFDCE3F5)),
-        colors = ButtonDefaults.outlinedButtonColors(containerColor = Color.White),
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 5.dp, vertical = 4.dp)) {
-        Text(label, color = Accent, fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+    OutlinedButton(
+        onClick = onClick,
+        modifier = modifier.height(54.dp),
+        shape = RoundedCornerShape(16.dp),
+        border = androidx.compose.foundation.BorderStroke(1.dp, CardBorder),
+        colors = ButtonDefaults.outlinedButtonColors(
+            containerColor = MaterialTheme.colorScheme.surface,
+            contentColor = Accent
+        ),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 7.dp, vertical = 5.dp)
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text("◷", color = Accent, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            Text(
+                label,
+                color = Ink,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1
+            )
+        }
     }
 }
 
 @Composable
-private fun AlarmCard(alarm: AlarmEntity, onToggle: (Boolean) -> Unit, onDuplicate: () -> Unit, onSkipNext: () -> Unit, onEdit: () -> Unit, onDelete: () -> Unit) {
+private fun AlarmCard(
+    alarm: AlarmEntity,
+    onToggle: (Boolean) -> Unit,
+    onDuplicate: () -> Unit,
+    onSkipNext: () -> Unit,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit,
+    isSelected: Boolean,
+    onSelect: (Boolean) -> Unit
+) {
     val dateText = remember(alarm.triggerAtMillis) {
         SimpleDateFormat("EEE, d MMM yyyy", Locale.getDefault()).format(Date(alarm.triggerAtMillis))
     }
@@ -962,48 +1384,121 @@ private fun AlarmCard(alarm: AlarmEntity, onToggle: (Boolean) -> Unit, onDuplica
     val amPm = remember(alarm.triggerAtMillis) {
         SimpleDateFormat("a", Locale.getDefault()).format(Date(alarm.triggerAtMillis))
     }
+    val repeatLabel = remember(alarm.repeatType, alarm.repeatDays, alarm.repeatInterval) {
+        when (alarm.repeatType) {
+            "WEEKLY" -> {
+                val days = alarm.repeatDays.split(",").filter { it.isNotBlank() }
+                if (days.isEmpty()) "Weekly" else days.joinToString(" · ")
+            }
+            "DAILY" -> if (alarm.repeatInterval > 1) "Every ${alarm.repeatInterval} days" else "Daily"
+            "NONE" -> "One time"
+            else -> alarm.repeatType.lowercase().replaceFirstChar { it.uppercase() }
+        }
+    }
     Card(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(23.dp),
-        colors = CardDefaults.cardColors(containerColor = Color.White),
-        border = androidx.compose.foundation.BorderStroke(1.dp, if (alarm.enabled) Color(0xFFE1E8FA) else CardBorder),
+        shape = RoundedCornerShape(24.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = androidx.compose.foundation.BorderStroke(
+            1.dp,
+            if (alarm.enabled) MaterialTheme.colorScheme.primary.copy(alpha = 0.35f) else CardBorder
+        ),
         elevation = CardDefaults.cardElevation(defaultElevation = if (alarm.enabled) 2.dp else 0.dp)
     ) {
-        Column(modifier = Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(17.dp),
+            verticalArrangement = Arrangement.spacedBy(13.dp)
+        ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(modifier = Modifier.weight(1f)) {
+                Checkbox(checked = isSelected, onCheckedChange = onSelect)
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(timeText, color = if (alarm.enabled) Ink else Muted, fontSize = 32.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.8).sp)
-                        Text(amPm, color = Muted, fontSize = 12.sp, modifier = Modifier.padding(bottom = 5.dp))
+                        Text(
+                            timeText,
+                            color = if (alarm.enabled) Ink else Muted,
+                            fontSize = 36.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            letterSpacing = (-1.1).sp
+                        )
+                        Text(amPm, color = Muted, fontSize = 12.sp, modifier = Modifier.padding(bottom = 7.dp))
                     }
-                    Text(alarm.label.ifBlank { "Alarm" }, color = Ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        alarm.label.ifBlank { "Alarm" },
+                        color = MaterialTheme.colorScheme.onSurface,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1
+                    )
                     Text("◷  $dateText", color = Muted, fontSize = 11.sp)
                 }
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Switch(checked = alarm.enabled, onCheckedChange = onToggle, modifier = Modifier.size(52.dp))
-                    Text(if (alarm.enabled) "ON" else "OFF", color = if (alarm.enabled) Accent else Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                    Switch(checked = alarm.enabled, onCheckedChange = onToggle)
+                    Surface(
+                        color = if (alarm.enabled) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+                        shape = RoundedCornerShape(50)
+                    ) {
+                        Text(
+                            if (alarm.enabled) "ACTIVE" else "PAUSED",
+                            color = if (alarm.enabled) MaterialTheme.colorScheme.onSecondaryContainer else Muted,
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                        )
+                    }
                 }
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Surface(color = PaleBlue, shape = RoundedCornerShape(8.dp)) {
+            androidx.compose.material3.HorizontalDivider(color = CardBorder)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Surface(color = PaleBlue, shape = RoundedCornerShape(9.dp)) {
                     Text(
-                        alarm.category,
-                        color = Ink, fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
+                        alarm.category.ifBlank { "Personal" },
+                        color = Ink,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp)
                     )
                 }
-                Surface(color = PaleBlue, shape = RoundedCornerShape(8.dp)) {
+                Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = RoundedCornerShape(9.dp)) {
                     Text(
-                        alarm.repeatType.lowercase().replaceFirstChar { it.uppercase() },
-                        color = Accent, fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                        repeatLabel,
+                        color = Accent,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp)
                     )
                 }
                 Spacer(Modifier.weight(1f))
-                TextButton(onClick = onDuplicate) { Text("Copy", color = Accent) }
-                if (alarm.repeatType != "NONE" && alarm.enabled) TextButton(onClick = onSkipNext) { Text("Skip next", color = Accent) }
-                TextButton(onClick = onEdit) { Text("Edit", color = Accent) }
-                TextButton(onClick = onDelete) { Text("Delete", color = Color(0xFFCF5260)) }
+                Text(
+                    if (alarm.vibrationEnabled) "VIB ON" else "VIB OFF",
+                    color = Muted,
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                TextButton(onClick = onDuplicate, modifier = Modifier.weight(1f)) {
+                    Text("Copy", color = Accent, fontSize = 12.sp)
+                }
+                if (alarm.repeatType != "NONE" && alarm.enabled) {
+                    TextButton(onClick = onSkipNext, modifier = Modifier.weight(1f)) {
+                        Text("Skip next", color = Accent, fontSize = 12.sp)
+                    }
+                } else {
+                    Spacer(Modifier.weight(1f))
+                }
+                TextButton(onClick = onEdit, modifier = Modifier.weight(1f)) {
+                    Text("Edit", color = Accent, fontSize = 12.sp)
+                }
+                TextButton(onClick = onDelete, modifier = Modifier.weight(1f)) {
+                    Text("Delete", color = Color(0xFFCF5260), fontSize = 12.sp)
+                }
             }
         }
     }
@@ -1019,12 +1514,35 @@ private fun CreateAlarmDialog(
     onPickRingtone: () -> Unit
 ) {
     val context = LocalContext.current
+    var selectedRingtoneUri by remember(initialAlarm?.id) { mutableStateOf(ringtoneUri ?: initialAlarm?.ringtoneUri) }
+    LaunchedEffect(ringtoneUri) {
+        if (ringtoneUri != null) selectedRingtoneUri = ringtoneUri
+    }
+    val selectedBuiltInToneId = BuiltInRingtoneCatalog.idFromUri(selectedRingtoneUri)
+    val previewUri = if (selectedBuiltInToneId == null) {
+        selectedRingtoneUri?.let(Uri::parse) ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+    } else null
+    val previewRingtone = remember(selectedRingtoneUri) {
+        if (BuiltInRingtoneCatalog.idFromUri(selectedRingtoneUri) == null) {
+            previewUri?.let { RingtoneManager.getRingtone(context, it) }
+        } else null
+    }
+    val builtInPreviewPlayer = remember { BuiltInTonePlayer(context) }
+    var previewingRingtone by remember(selectedRingtoneUri) { mutableStateOf(false) }
+    var showBuiltInTonePicker by remember { mutableStateOf(false) }
+    var toneSearch by remember { mutableStateOf("") }
+    var toneCategory by remember { mutableStateOf("All") }
+    DisposableEffect(previewRingtone) {
+        onDispose { previewRingtone?.stop() }
+    }
+    DisposableEffect(builtInPreviewPlayer) {
+        onDispose { builtInPreviewPlayer.release() }
+    }
     var label by remember(initialAlarm?.id) { mutableStateOf(initialAlarm?.label.orEmpty()) }
     var repeatType by remember(initialAlarm?.id) { mutableStateOf(initialAlarm?.repeatType ?: "NONE") }
     var repeatInterval by remember(initialAlarm?.id) { mutableStateOf(initialAlarm?.repeatInterval?.coerceIn(1, 4) ?: 1) }
     var category by remember(initialAlarm?.id) { mutableStateOf(initialAlarm?.category ?: "Personal") }
     var vibrationEnabled by remember(initialAlarm?.id) { mutableStateOf(initialAlarm?.vibrationEnabled ?: defaultVibration) }
-    val repeatOptions = listOf("NONE", "DAILY", "WEEKLY", "MONTHLY", "YEARLY")
     var selectedAt by remember(initialAlarm?.id) {
         mutableStateOf(initialAlarm?.triggerAtMillis ?: Calendar.getInstance().apply { add(Calendar.MINUTE, 2) }.timeInMillis)
     }
@@ -1039,148 +1557,206 @@ private fun CreateAlarmDialog(
 
     val dateText = SimpleDateFormat("EEE, d MMM yyyy", Locale.getDefault()).format(Date(selectedAt))
     val timeText = SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(selectedAt))
+    val sectionShape = RoundedCornerShape(18.dp)
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        shape = RoundedCornerShape(24.dp),
+        shape = RoundedCornerShape(28.dp),
+        containerColor = MaterialTheme.colorScheme.surface,
         title = {
-            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(if (initialAlarm == null) "Create alarm" else "Edit alarm", color = Ink, fontWeight = FontWeight.Bold)
-                Text("Choose when you want to be reminded.", color = Muted, fontSize = 12.sp)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(if (initialAlarm == null) "Create your alarm" else "Edit your alarm", color = Ink, fontWeight = FontWeight.ExtraBold, fontSize = 21.sp)
+                    Text("Build a schedule that works for you.", color = Muted, fontSize = 12.sp)
+                }
+                Surface(color = PaleBlue, shape = RoundedCornerShape(14.dp), modifier = Modifier.size(44.dp)) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Text("◷", color = Accent, fontSize = 25.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
             }
         },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                OutlinedTextField(
-                    value = label,
-                    onValueChange = { label = it },
-                    label = { Text("Alarm name (optional)") },
-                    singleLine = true,
+            Column(
+                modifier = Modifier.fillMaxWidth().heightIn(max = 520.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Card(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(14.dp)
-                )
-                Text("CATEGORY", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                OutlinedTextField(
-                    value = category,
-                    onValueChange = { category = it.take(24) },
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true,
-                    label = { Text("Category name") },
-                    placeholder = { Text("e.g. Fitness, Family, Projects") },
-                    shape = RoundedCornerShape(14.dp)
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-                    listOf("Work", "Study", "Personal").forEach { option ->
-                        FilterChip(
-                            selected = category.equals(option, ignoreCase = true),
-                            onClick = { category = option },
-                            label = { Text(option, fontSize = 11.sp) }
+                    shape = RoundedCornerShape(22.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
+                ) {
+                    Column(modifier = Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text("SCHEDULE", color = Accent, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.sp)
+                        Text(timeText, color = Ink, fontSize = 31.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.8).sp)
+                        Text(dateText, color = Muted, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                            OutlinedButton(
+                                onClick = {
+                                    val calendar = Calendar.getInstance().apply { timeInMillis = selectedAt }
+                                    DatePickerDialog(context, { _, year, month, day ->
+                                        val updated = Calendar.getInstance().apply {
+                                            timeInMillis = selectedAt
+                                            set(Calendar.YEAR, year)
+                                            set(Calendar.MONTH, month)
+                                            set(Calendar.DAY_OF_MONTH, day)
+                                        }
+                                        selectedAt = updated.timeInMillis
+                                        error = null
+                                    }, calendar.get(Calendar.YEAR), calendar.get(Calendar.MONTH), calendar.get(Calendar.DAY_OF_MONTH)).show()
+                                },
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(13.dp)
+                            ) { Text("Choose date", fontSize = 12.sp) }
+                            OutlinedButton(
+                                onClick = {
+                                    val calendar = Calendar.getInstance().apply { timeInMillis = selectedAt }
+                                    TimePickerDialog(context, { _, hour, minute ->
+                                        val updated = Calendar.getInstance().apply {
+                                            timeInMillis = selectedAt
+                                            set(Calendar.HOUR_OF_DAY, hour)
+                                            set(Calendar.MINUTE, minute)
+                                            set(Calendar.SECOND, 0)
+                                            set(Calendar.MILLISECOND, 0)
+                                        }
+                                        selectedAt = updated.timeInMillis
+                                        error = null
+                                    }, calendar.get(Calendar.HOUR_OF_DAY), calendar.get(Calendar.MINUTE), false).show()
+                                },
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(13.dp)
+                            ) { Text("Choose time", fontSize = 12.sp) }
+                        }
+                    }
+                }
+
+                Card(shape = sectionShape, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), border = androidx.compose.foundation.BorderStroke(1.dp, CardBorder), elevation = CardDefaults.cardElevation(0.dp)) {
+                    Column(modifier = Modifier.fillMaxWidth().padding(13.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                        Text("ALARM DETAILS", color = Muted, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.sp)
+                        OutlinedTextField(
+                            value = label,
+                            onValueChange = { label = it.take(60) },
+                            label = { Text("Alarm name (optional)") },
+                            placeholder = { Text("e.g. Morning routine") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(14.dp)
                         )
+                        OutlinedTextField(
+                            value = category,
+                            onValueChange = { category = it.take(24) },
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true,
+                            label = { Text("Category") },
+                            placeholder = { Text("e.g. Fitness, Family, Projects") },
+                            shape = RoundedCornerShape(14.dp)
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.fillMaxWidth()) {
+                            listOf("Work", "Study", "Personal").forEach { option ->
+                                FilterChip(selected = category.equals(option, ignoreCase = true), onClick = { category = option }, label = { Text(option, fontSize = 10.sp) })
+                            }
+                        }
                     }
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                    OutlinedButton(
-                        onClick = {
-                            val calendar = Calendar.getInstance().apply { timeInMillis = selectedAt }
-                            DatePickerDialog(
-                                context,
-                                { _, year, month, day ->
-                                    val updated = Calendar.getInstance().apply {
-                                        timeInMillis = selectedAt
-                                        set(Calendar.YEAR, year)
-                                        set(Calendar.MONTH, month)
-                                        set(Calendar.DAY_OF_MONTH, day)
+
+                Card(shape = sectionShape, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), border = androidx.compose.foundation.BorderStroke(1.dp, CardBorder), elevation = CardDefaults.cardElevation(0.dp)) {
+                    Column(modifier = Modifier.fillMaxWidth().padding(13.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                        Text("REPEAT SCHEDULE", color = Muted, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.sp)
+                        listOf("NONE", "DAILY", "WEEKLY", "MONTHLY", "YEARLY").chunked(3).forEach { options ->
+                            Row(horizontalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.fillMaxWidth()) {
+                                options.forEach { option ->
+                                    FilterChip(
+                                        selected = repeatType == option,
+                                        onClick = { repeatType = option },
+                                        label = { Text(option.lowercase().replaceFirstChar { it.uppercase() }, fontSize = 10.sp) }
+                                    )
+                                }
+                            }
+                        }
+                        if (repeatType == "DAILY" || repeatType == "WEEKLY") {
+                            Text(if (repeatType == "DAILY") "Repeat every (days)" else "Repeat every (weeks)", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                                (1..4).forEach { interval ->
+                                    FilterChip(selected = repeatInterval == interval, onClick = { repeatInterval = interval }, label = { Text(if (interval == 1) "Every" else "$interval", fontSize = 11.sp) })
+                                }
+                            }
+                        }
+                        if (repeatType == "WEEKLY") {
+                            Text("Repeat on", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                            Row(horizontalArrangement = Arrangement.spacedBy(3.dp), modifier = Modifier.fillMaxWidth()) {
+                                weekdayOptions.forEach { (key, shortLabel) ->
+                                    FilterChip(
+                                        selected = key in selectedDays,
+                                        onClick = { selectedDays = if (key in selectedDays) selectedDays - key else selectedDays + key },
+                                        label = { Text(shortLabel, fontSize = 10.sp) }
+                                    )
+                                }
+                            }
+                            Text(
+                                if (selectedDays.isEmpty()) "Select at least one day." else "Repeats: " + weekdayOptions.filter { it.first in selectedDays }.joinToString(", ") { it.first.lowercase().replaceFirstChar { ch -> ch.uppercase() } },
+                                color = if (selectedDays.isEmpty()) MaterialTheme.colorScheme.error else Muted,
+                                fontSize = 11.sp
+                            )
+                        }
+                    }
+                }
+
+                Card(shape = sectionShape, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), border = androidx.compose.foundation.BorderStroke(1.dp, CardBorder), elevation = CardDefaults.cardElevation(0.dp)) {
+                    Column(modifier = Modifier.fillMaxWidth().padding(13.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("SOUND & FEEDBACK", color = Muted, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.sp)
+                        Text(
+                            selectedBuiltInToneId?.let { id ->
+                                BuiltInRingtoneCatalog.find(id)?.let { "Selected: ${it.name} • ${it.category}" }
+                            } ?: if (selectedRingtoneUri == null) "Selected: Phone default alarm sound" else "Selected: Custom phone ringtone",
+                            color = Muted,
+                            fontSize = 11.sp
+                        )
+                        OutlinedButton(
+                            onClick = { showBuiltInTonePicker = true },
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(13.dp)
+                        ) { Text("♫  Browse 100 built-in tones", fontSize = 12.sp) }
+                        OutlinedButton(
+                            onClick = onPickRingtone,
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(13.dp)
+                        ) { Text("Choose a ringtone from this phone", fontSize = 12.sp) }
+                        OutlinedButton(
+                            onClick = {
+                                if (previewingRingtone) {
+                                    previewRingtone?.stop()
+                                    builtInPreviewPlayer.stopAsync()
+                                    previewingRingtone = false
+                                } else if (selectedBuiltInToneId != null) {
+                                    previewingRingtone = true
+                                    builtInPreviewPlayer.playAsync(selectedBuiltInToneId, 0.72f) { started ->
+                                        previewingRingtone = started
                                     }
-                                    selectedAt = updated.timeInMillis
-                                },
-                                calendar.get(Calendar.YEAR),
-                                calendar.get(Calendar.MONTH),
-                                calendar.get(Calendar.DAY_OF_MONTH)
-                            ).show()
-                        },
-                        modifier = Modifier.weight(1f)
-                    ) { Text("DATE\n$dateText", fontSize = 11.sp) }
-                    OutlinedButton(
-                        onClick = {
-                            val calendar = Calendar.getInstance().apply { timeInMillis = selectedAt }
-                            TimePickerDialog(
-                                context,
-                                { _, hour, minute ->
-                                    val updated = Calendar.getInstance().apply {
-                                        timeInMillis = selectedAt
-                                        set(Calendar.HOUR_OF_DAY, hour)
-                                        set(Calendar.MINUTE, minute)
-                                        set(Calendar.SECOND, 0)
-                                        set(Calendar.MILLISECOND, 0)
-                                    }
-                                    selectedAt = updated.timeInMillis
-                                },
-                                calendar.get(Calendar.HOUR_OF_DAY),
-                                calendar.get(Calendar.MINUTE),
-                                false
-                            ).show()
-                        },
-                        modifier = Modifier.weight(1f)
-                    ) { Text("TIME\n$timeText", fontSize = 11.sp) }
-                }
-                Text("ALARM SOUND", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                OutlinedButton(onClick = {
-                    onPickRingtone()
-                }, modifier = Modifier.fillMaxWidth()) {
-                    Text(if (ringtoneUri == null) "♫  System default alarm sound" else "♫  Custom ringtone selected")
-                }
-                Text("VIBRATION", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                    Text(if (vibrationEnabled) "Vibration on" else "Vibration off", modifier = Modifier.weight(1f), color = Ink)
-                    Switch(checked = vibrationEnabled, onCheckedChange = { vibrationEnabled = it })
-                }
-                Text("REPEAT", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf("NONE", "DAILY", "WEEKLY").forEach { option ->
-                            FilterChip(
-                                selected = repeatType == option,
-                                onClick = { repeatType = option },
-                                label = { Text(option.lowercase().replaceFirstChar { it.uppercase() }, fontSize = 11.sp) }
-                            )
-                        }
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf("MONTHLY", "YEARLY").forEach { option ->
-                            FilterChip(
-                                selected = repeatType == option,
-                                onClick = { repeatType = option },
-                                label = { Text(option.lowercase().replaceFirstChar { it.uppercase() }, fontSize = 11.sp) }
-                            )
+                                } else {
+                                    previewRingtone?.play()
+                                    previewingRingtone = previewRingtone != null
+                                }
+                            },
+                            enabled = selectedBuiltInToneId != null || previewRingtone != null,
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(13.dp)
+                        ) { Text(if (previewingRingtone) "Stop preview" else "▶  Preview selected sound", fontSize = 12.sp) }
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text("Vibration", color = Ink, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                                Text(if (vibrationEnabled) "Enabled for this alarm" else "Disabled for this alarm", color = Muted, fontSize = 11.sp)
+                            }
+                            Switch(checked = vibrationEnabled, onCheckedChange = { vibrationEnabled = it })
                         }
                     }
                 }
-                if (repeatType == "DAILY" || repeatType == "WEEKLY") {
-                    Text(if (repeatType == "DAILY") "REPEAT EVERY (DAYS)" else "REPEAT EVERY (WEEKS)", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-                        (1..4).forEach { interval ->
-                            FilterChip(selected = repeatInterval == interval, onClick = { repeatInterval = interval }, label = { Text(if (interval == 1) "Every" else "Every $interval", fontSize = 11.sp) })
-                        }
+
+                if (error != null) {
+                    Surface(color = MaterialTheme.colorScheme.errorContainer, shape = RoundedCornerShape(12.dp)) {
+                        Text(error!!, color = MaterialTheme.colorScheme.error, fontSize = 12.sp, modifier = Modifier.padding(11.dp))
                     }
                 }
-                if (repeatType == "WEEKLY") {
-                    Text("REPEAT ON", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
-                        weekdayOptions.forEach { (key, shortLabel) ->
-                            FilterChip(
-                                selected = key in selectedDays,
-                                onClick = { selectedDays = if (key in selectedDays) selectedDays - key else selectedDays + key },
-                                label = { Text(shortLabel, fontSize = 11.sp) }
-                            )
-                        }
-                    }
-                    Text(
-                        if (selectedDays.isEmpty()) "Select at least one day." else "Repeats: " + weekdayOptions.filter { it.first in selectedDays }.joinToString(", ") { it.first.lowercase().replaceFirstChar { c -> c.uppercase() } },
-                        color = if (selectedDays.isEmpty()) MaterialTheme.colorScheme.error else Muted,
-                        fontSize = 11.sp
-                    )
-                }
-                if (error != null) Text(error!!, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
             }
         },
         confirmButton = {
@@ -1189,11 +1765,94 @@ private fun CreateAlarmDialog(
                     if (selectedAt <= System.currentTimeMillis()) error = "Please choose a future date and time."
                     else if (repeatType == "WEEKLY" && selectedDays.isEmpty()) error = "Select at least one weekday."
                     else if (category.isBlank()) error = "Enter a category name."
-                    else onSave(label.trim(), selectedAt, repeatType, selectedDays.sorted().joinToString(","), repeatInterval, ringtoneUri, vibrationEnabled, category.trim())
+                    else onSave(label.trim(), selectedAt, repeatType, selectedDays.sorted().joinToString(","), repeatInterval, selectedRingtoneUri, vibrationEnabled, category.trim())
                 },
-                shape = RoundedCornerShape(12.dp)
-            ) { Text(if (initialAlarm == null) "Save alarm" else "Update alarm") }
+                shape = RoundedCornerShape(14.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = Accent),
+                modifier = Modifier.height(48.dp)
+            ) { Text(if (initialAlarm == null) "Save alarm" else "Update alarm", fontWeight = FontWeight.Bold) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel", color = Muted) } }
     )
+
+    if (showBuiltInTonePicker) {
+        val visibleTones = BuiltInRingtoneCatalog.all.filter { tone ->
+            (toneCategory == "All" || tone.category == toneCategory) &&
+                (tone.name.contains(toneSearch, ignoreCase = true) || tone.category.contains(toneSearch, ignoreCase = true))
+        }
+        AlertDialog(
+            onDismissRequest = { showBuiltInTonePicker = false },
+            title = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("100 Built-in Alarm Tones", fontWeight = FontWeight.Bold)
+                    Text("Original offline tones • 10 categories", color = Muted, fontSize = 12.sp)
+                    OutlinedTextField(
+                        value = toneSearch,
+                        onValueChange = { toneSearch = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        label = { Text("Search tones") }
+                    )
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(listOf("All") + BuiltInRingtoneCatalog.categories) { category ->
+                            FilterChip(
+                                selected = toneCategory == category,
+                                onClick = { toneCategory = category },
+                                label = { Text(category, fontSize = 10.sp) }
+                            )
+                        }
+                    }
+                }
+            },
+            text = {
+                LazyColumn(
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    items(visibleTones, key = { it.id }) { tone ->
+                        val isSelected = selectedBuiltInToneId == tone.id
+                        Card(
+                            colors = CardDefaults.cardColors(
+                                containerColor = if (isSelected) MaterialTheme.colorScheme.primaryContainer
+                                else MaterialTheme.colorScheme.surface
+                            ),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, CardBorder)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(9.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text("${tone.id.toString().padStart(2, '0')} • ${tone.name}", color = Ink, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                                    Text("${tone.category} • ${tone.durationSeconds}s", color = Muted, fontSize = 10.sp)
+                                }
+                                TextButton(onClick = {
+                                    builtInPreviewPlayer.stopAsync()
+                                    previewRingtone?.stop()
+                                    previewingRingtone = true
+                                    builtInPreviewPlayer.playAsync(tone.id, 0.72f) { started ->
+                                        previewingRingtone = started
+                                    }
+                                }) { Text("Preview", fontSize = 11.sp) }
+                                TextButton(onClick = {
+                                    selectedRingtoneUri = BuiltInRingtoneCatalog.uri(tone.id)
+                                    builtInPreviewPlayer.stopAsync()
+                                    previewRingtone?.stop()
+                                    previewingRingtone = false
+                                    showBuiltInTonePicker = false
+                                }) { Text(if (isSelected) "Selected" else "Use", fontSize = 11.sp) }
+                            }
+                        }
+                    }
+                    if (visibleTones.isEmpty()) {
+                        item { Text("No matching tones.", color = Muted, modifier = Modifier.padding(16.dp)) }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showBuiltInTonePicker = false }) { Text("Done") }
+            }
+        )
+    }
 }

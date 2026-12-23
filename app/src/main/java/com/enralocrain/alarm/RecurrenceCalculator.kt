@@ -36,9 +36,23 @@ object RecurrenceCalculator {
         val anchorMonth = alarm.recurrenceMonth
             .takeIf { it in 0..11 }
             ?: original.get(Calendar.MONTH)
+        // Accept both the compact keys written by current UI and full weekday
+        // names found in older/imported backups.
         val selectedDays = alarm.repeatDays
             .split(",")
             .map { it.trim().uppercase() }
+            .map { day ->
+                when (day) {
+                    "MONDAY" -> "MON"
+                    "TUESDAY" -> "TUE"
+                    "WEDNESDAY" -> "WED"
+                    "THURSDAY" -> "THU"
+                    "FRIDAY" -> "FRI"
+                    "SATURDAY" -> "SAT"
+                    "SUNDAY" -> "SUN"
+                    else -> day
+                }
+            }
             .filter { it in weekdayKeys.values }
             .toSet()
             .ifEmpty {
@@ -56,7 +70,10 @@ object RecurrenceCalculator {
                         candidate.add(Calendar.DAY_OF_YEAR, 1)
                         daySteps++
                         val weekIndex = (daySteps + anchorWeekdayOffset) / 7
-                        val intervalWeek = weekIndex % alarm.repeatInterval.coerceIn(1, 52) == 0
+                        val interval = alarm.repeatInterval.coerceIn(1, 52)
+                        // The anchor week is active for weekly alarms. Longer intervals
+                        // begin at the corresponding future week (e.g. week 2 for every 2 weeks).
+                        val intervalWeek = interval == 1 || (weekIndex > 0 && weekIndex % interval == 0)
                         val selectedWeekday = (weekdayKeys[candidate.get(Calendar.DAY_OF_WEEK)] ?: "") in selectedDays
                         if (intervalWeek && selectedWeekday && candidate.timeInMillis > nowMillis) {
                             return candidate.timeInMillis
@@ -66,7 +83,7 @@ object RecurrenceCalculator {
                 }
                 "MONTHLY" -> {
                     candidate.set(Calendar.DAY_OF_MONTH, 1)
-                    candidate.add(Calendar.MONTH, 1)
+                    candidate.add(Calendar.MONTH, alarm.repeatInterval.coerceIn(1, 1200))
                     candidate.set(
                         Calendar.DAY_OF_MONTH,
                         minOf(anchorDay, candidate.getActualMaximum(Calendar.DAY_OF_MONTH))
@@ -74,7 +91,7 @@ object RecurrenceCalculator {
                 }
                 "YEARLY" -> {
                     candidate.set(Calendar.DAY_OF_MONTH, 1)
-                    candidate.add(Calendar.YEAR, 1)
+                    candidate.add(Calendar.YEAR, alarm.repeatInterval.coerceIn(1, 100))
                     candidate.set(Calendar.MONTH, anchorMonth)
                     candidate.set(
                         Calendar.DAY_OF_MONTH,

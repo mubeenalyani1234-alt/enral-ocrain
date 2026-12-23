@@ -10,6 +10,7 @@ object GoogleDriveBackup {
     private const val FILE_NAME = "enral-ocrain-backup.json"
     private const val BASE = "https://www.googleapis.com/drive/v3"
     private const val UPLOAD_BASE = "https://www.googleapis.com/upload/drive/v3/files"
+    private const val MAX_BACKUP_BYTES = 5 * 1024 * 1024
 
     /**
      * Creates the backup on first use, then updates that same Drive file on later uploads.
@@ -23,6 +24,9 @@ object GoogleDriveBackup {
             "This is not a valid ENRAL OCRAIN backup."
         }
 
+        require(json.toByteArray(Charsets.UTF_8).size <= MAX_BACKUP_BYTES) {
+            "Backup is too large to upload (maximum 5 MB)."
+        }
         val existingId = findLatestBackupId(accessToken)
         val boundary = "ENRAL_${System.currentTimeMillis()}"
         val metadata = JSONObject().apply {
@@ -109,7 +113,19 @@ object GoogleDriveBackup {
     private fun readResponse(connection: HttpURLConnection): String {
         val status = connection.responseCode
         val stream = if (status in 200..299) connection.inputStream else connection.errorStream
-        val body = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+        val body = stream?.use { input ->
+            val output = java.io.ByteArrayOutputStream()
+            val buffer = ByteArray(8192)
+            var total = 0
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                total += count
+                require(total <= MAX_BACKUP_BYTES) { "Google Drive response exceeds the 5 MB safety limit." }
+                output.write(buffer, 0, count)
+            }
+            output.toString(Charsets.UTF_8.name())
+        }.orEmpty()
         if (status !in 200..299) {
             val message = runCatching { JSONObject(body).optJSONObject("error")?.optString("message") }.getOrNull()
             throw IllegalStateException(message?.takeIf { it.isNotBlank() } ?: "Google Drive request failed (HTTP $status).")
