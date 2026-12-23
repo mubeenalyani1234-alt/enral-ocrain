@@ -13,6 +13,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.util.Log
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.view.Gravity
@@ -173,31 +174,42 @@ class AlarmRingingActivity : Activity() {
                 }
             } else {
                 val customUri = selectedUri?.let(Uri::parse)
-                val uri = customUri
-                    ?: RingtoneManager.getActualDefaultRingtoneUri(this, RingtoneManager.TYPE_ALARM)
-                    ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
-                if (uri != null) {
-                    ringtone = RingtoneManager.getRingtone(this, uri)?.apply {
+                val candidates = listOfNotNull(
+                    customUri,
+                    RingtoneManager.getActualDefaultRingtoneUri(this, RingtoneManager.TYPE_ALARM),
+                    RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+                ).distinct()
+                for (uri in candidates) {
+                    val candidate = runCatching { RingtoneManager.getRingtone(this, uri) }
+                        .onFailure { Log.w(TAG, "Could not load ringtone URI: $uri", it) }
+                        .getOrNull() ?: continue
+                    val started = runCatching {
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-                            audioAttributes = AudioAttributes.Builder()
+                            candidate.audioAttributes = AudioAttributes.Builder()
                                 .setUsage(AudioAttributes.USAGE_ALARM)
                                 .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
                                 .build()
                         }
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                            isLooping = true
+                            candidate.isLooping = true
                             volumeStep = 0
-                            setVolume(initialVolume)
+                            candidate.setVolume(initialVolume)
                         }
-                        play()
+                        candidate.play()
+                    }.isSuccess
+                    if (started) {
+                        ringtone = candidate
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                             volumeHandler.postDelayed(volumeRamp, rampIntervalMs)
                         }
+                        break
                     }
+                    runCatching { candidate.stop() }
+                    Log.w(TAG, "Ringtone playback failed; trying the next available alarm tone: $uri")
                 }
             }
-        } catch (_: Exception) {
-            // Keep the visual alarm screen available if the selected tone cannot play.
+        } catch (error: Exception) {
+            Log.e(TAG, "Could not start alarm audio; keeping the visual alarm screen available", error)
         }
 
         if (!vibrationEnabled) return
@@ -231,6 +243,7 @@ class AlarmRingingActivity : Activity() {
     }
 
     companion object {
+        private const val TAG = "EnralRingingActivity"
         const val ACTION_FINISH = "com.enralocrain.action.FINISH_RINGING"
         const val EXTRA_RINGTONE_URI = "com.enralocrain.extra.RINGTONE_URI"
         const val EXTRA_VIBRATION_ENABLED = "com.enralocrain.extra.VIBRATION_ENABLED"
