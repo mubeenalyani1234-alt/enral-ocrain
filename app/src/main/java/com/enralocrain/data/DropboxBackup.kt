@@ -3,6 +3,7 @@ package com.enralocrain.data
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
+import java.io.ByteArrayOutputStream
 
 /**
  * Dropbox backup transport. DROPBOX_APP_KEY is a public OAuth app identifier.
@@ -65,7 +66,19 @@ object DropboxBackup {
     private fun read(c: HttpURLConnection): String {
         val status = c.responseCode
         val stream = if (status in 200..299) c.inputStream else c.errorStream
-        val body = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+        val body = stream?.use { input ->
+            val output = ByteArrayOutputStream()
+            val buffer = ByteArray(8192)
+            var total = 0
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                total += count
+                require(total <= MAX_BACKUP_BYTES) { "Dropbox response exceeds the 5 MB safety limit." }
+                output.write(buffer, 0, count)
+            }
+            output.toString(Charsets.UTF_8.name())
+        }.orEmpty()
         if (status !in 200..299) {
             val msg = runCatching { JSONObject(body).optString("error_summary") }.getOrNull()
             error(msg?.takeIf { it.isNotBlank() } ?: "Dropbox HTTP $status")
