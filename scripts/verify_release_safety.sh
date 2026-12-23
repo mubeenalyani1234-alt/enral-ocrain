@@ -3,6 +3,9 @@ set -euo pipefail
 
 GRADLE_FILE="app/build.gradle.kts"
 MANIFEST_FILE="app/src/main/AndroidManifest.xml"
+SCHEDULER_FILE="app/src/main/java/com/enralocrain/alarm/AlarmScheduler.kt"
+SNOOZE_FILE="app/src/main/java/com/enralocrain/alarm/SnoozeReceiver.kt"
+TIMING_POLICY_TEST="app/src/test/java/com/enralocrain/alarm/AlarmTimingPolicyTest.kt"
 
 fail() {
   echo "Release safety check failed: $1" >&2
@@ -27,6 +30,11 @@ if grep -RInE \
   app; then
   fail "A token-shaped credential was found under app/. Remove it and rotate the credential."
 fi
+
+grep -q 'setAndAllowWhileIdle' "$SCHEDULER_FILE" || fail "Alarm scheduling must retain the inexact fallback."
+grep -q 'setAndAllowWhileIdle' "$SNOOZE_FILE" || fail "Snooze scheduling must retain the inexact fallback."
+grep -q 'SNOOZE_REQUEST_CODE_XOR' "$SCHEDULER_FILE" || fail "Cancelling an alarm must also cancel its pending snooze."
+[[ -f "$TIMING_POLICY_TEST" ]] || fail "Exact-alarm permission policy regression tests are missing."
 
 if grep -Eq 'android:usesCleartextTraffic="true"' "$MANIFEST_FILE"; then
   fail "Cleartext HTTP traffic must not be enabled in the app manifest."
