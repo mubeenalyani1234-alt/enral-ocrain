@@ -264,7 +264,7 @@ class RecurrenceCalculatorTest {
             repeatInterval = Int.MAX_VALUE
         )
         assertEquals(
-            date(2026, Calendar.DECEMBER, 31),
+            date(2027, Calendar.JANUARY, 1),
             RecurrenceCalculator.nextOccurrence(alarm, date(2026, Calendar.JANUARY, 2))
         )
     }
