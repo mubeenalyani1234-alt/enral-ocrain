@@ -12,7 +12,7 @@ import java.net.URL
 object DropboxBackup {
     const val APP_KEY: String = BuildConfig.DROPBOX_APP_KEY
     private const val CONTENT_API = "https://content.dropboxapi.com/2"
-    private const val BACKUP_PATH = "/Apps/ENRAL OCRAIN/enral-ocrain-backup.json"
+    private const val BACKUP_PATH = "/enral-ocrain-backup.json"
 
     fun upload(accessToken: String, backupJson: String): String {
         require(accessToken.isNotBlank()) { "Connect your Dropbox account first." }
