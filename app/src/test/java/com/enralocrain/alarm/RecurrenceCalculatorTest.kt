@@ -216,4 +216,65 @@ class RecurrenceCalculatorTest {
             RecurrenceCalculator.nextOccurrence(alarm, date(2027, Calendar.JANUARY, 1))
         )
     }
+
+    @Test
+    fun legacyFullWeekdayNamesAreAccepted() {
+        val alarm = AlarmEntity(
+            triggerAtMillis = date(2026, Calendar.JANUARY, 5),
+            repeatType = "WEEKLY",
+            repeatDays = "MONDAY,FRIDAY"
+        )
+        assertEquals(
+            date(2026, Calendar.JANUARY, 9),
+            RecurrenceCalculator.nextOccurrence(alarm, date(2026, Calendar.JANUARY, 6))
+        )
+    }
+
+    @Test
+    fun weeklyScheduleCrossesYearBoundary() {
+        val alarm = AlarmEntity(
+            triggerAtMillis = date(2026, Calendar.DECEMBER, 28),
+            repeatType = "WEEKLY",
+            repeatDays = "MON"
+        )
+        assertEquals(
+            date(2027, Calendar.JANUARY, 4),
+            RecurrenceCalculator.nextOccurrence(alarm, date(2026, Calendar.DECEMBER, 29))
+        )
+    }
+
+    @Test
+    fun monthlyFebruaryUsesLeapDayWhenYearAllowsIt() {
+        val alarm = AlarmEntity(
+            triggerAtMillis = date(2028, Calendar.JANUARY, 31),
+            repeatType = "MONTHLY",
+            recurrenceDayOfMonth = 31
+        )
+        assertEquals(
+            date(2028, Calendar.FEBRUARY, 29),
+            RecurrenceCalculator.nextOccurrence(alarm, date(2028, Calendar.JANUARY, 31, 9))
+        )
+    }
+
+    @Test
+    fun dailyMaximumIntervalRemainsBounded() {
+        val alarm = AlarmEntity(
+            triggerAtMillis = date(2026, Calendar.JANUARY, 1),
+            repeatType = "DAILY",
+            repeatInterval = Int.MAX_VALUE
+        )
+        assertEquals(
+            date(2026, Calendar.DECEMBER, 31),
+            RecurrenceCalculator.nextOccurrence(alarm, date(2026, Calendar.JANUARY, 2))
+        )
+    }
+
+    @Test
+    fun unknownRepeatTypeDoesNotCreateAnotherOccurrence() {
+        val alarm = AlarmEntity(
+            triggerAtMillis = date(2026, Calendar.JANUARY, 1),
+            repeatType = "HOURLY"
+        )
+        assertNull(RecurrenceCalculator.nextOccurrence(alarm, date(2026, Calendar.JANUARY, 2)))
+    }
 }
