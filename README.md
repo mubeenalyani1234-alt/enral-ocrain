@@ -1,19 +1,28 @@
 # ENRAL OCRAIN
 
-Personal-use Android alarm app.
+ENRAL OCRAIN is an Android alarm application built with Kotlin, Jetpack Compose and Material 3. The project targets Android 8.0 (API 26) and newer.
 
-## Planned stack
-- Kotlin
-- Jetpack Compose
-- Room
-- AlarmManager
-- WorkManager
+## Current project areas
+
+- Alarm creation, editing, scheduling, repeat rules, snooze and dismissal.
+- Alarm history, home-screen widget and offline built-in ringtone catalog.
+- Appearance preferences, including light/dark theme and accent selection.
+- Local JSON backup and manual Google Drive / Dropbox backup flows.
+- Optional OpenRouter assistant integration with a free-model-only policy.
+
+Cloud providers and OpenRouter require each user to configure their own account credentials. Do not place personal API keys or cloud tokens in source code or a distributed APK.
 
 ## Build
-Open this project in Android Studio with JDK 17 and Android SDK 35 installed.
 
-> This is the initial project scaffold. Alarm scheduling, repeat rules, backup/restore, and update delivery are not implemented yet.
+Open the project in Android Studio with JDK 17 and Android SDK 35 installed.
 
+```bash
+gradle lintDebug
+gradle testDebugUnitTest
+gradle assembleDebug
+```
+
+The debug APK is not a signed production release.
 
 ## Google Drive backup setup
 
@@ -33,7 +42,10 @@ Official setup guidance:
 
 The cloud buttons perform manual upload and restore. Automatic background backup is not enabled yet. The app stores one backup file in its private Drive app-data area; it is not visible in the normal Drive file list.
 
-
 ## Cloud and AI integrations
 
 Setup instructions, permissions, security notes and backup limits: [Integration setup guide](docs/INTEGRATIONS_SETUP.md).
+
+## Continuous integration
+
+GitHub Actions runs Android lint, JVM unit tests and debug APK assembly on pushes to the development branch and pull requests targeting `main`. Lint and test reports plus the debug APK are retained as workflow artifacts for 14 days when their steps succeed.
