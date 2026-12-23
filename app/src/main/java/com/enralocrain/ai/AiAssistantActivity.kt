@@ -68,7 +68,17 @@ class AiAssistantActivity : ComponentActivity() {
                                     alarms = currentAlarms
                                     val understood = AlarmAssistantEngine.understand(command)
                                     if (understood == null) {
-                                        message = "Command samajh nahi aaya. Time aur action thora clear likhein."
+                                        message = runCatching {
+                                            withContext(Dispatchers.IO) {
+                                                OpenRouterClient.ask(
+                                                    "Help the user rewrite this alarm command into a clear supported command. " +
+                                                        "Supported actions: create, edit, delete, pause, resume, list. " +
+                                                        "Do not claim an alarm was changed. Reply briefly in the user's language. Command: $command"
+                                                )
+                                            }
+                                        }.getOrElse {
+                                            "Command samajh nahi aaya. Time aur action thora clear likhein. AI help: ${it.localizedMessage ?: "configure an OpenRouter key in Settings"}"
+                                        }
                                     } else if (understood.action == AssistantAction.LIST) {
                                         plan = understood
                                         message = if (currentAlarms.isEmpty()) "Abhi koi alarm saved nahi hai." else "${currentAlarms.size} alarm(s) mil gaye."
